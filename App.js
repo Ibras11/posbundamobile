@@ -27,6 +27,7 @@ import * as SecureStore from "expo-secure-store";
 import {
   SafeAreaProvider,
   SafeAreaView,
+  useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
 const COLORS = {
@@ -51,6 +52,7 @@ const TABS = [
 
 const STORAGE_KEY = "posbunda-mobile-offline-v1";
 const SESSION_STORAGE_KEY = "posbunda-mobile-session-v1";
+const DEFAULT_API_BASE_URL = "https://posbunda.desapedawang.id";
 
 const RECORD_TYPES = [
   {
@@ -278,18 +280,38 @@ async function getJson(url, options = {}) {
   });
   let payload;
   try {
-    payload = await response.json();
+    payload = response.status === 204 ? {} : await response.json();
   } catch {
     throw new Error("Respons server tidak dapat dibaca.");
   }
   if (!response.ok) {
     const error = new Error(
-      payload?.error || `Permintaan gagal (${response.status}).`,
+      payload?.error || payload?.message || `Permintaan gagal (${response.status}).`,
     );
     error.status = response.status;
     throw error;
   }
   return payload;
+}
+
+function getResponseData(payload) {
+  if (payload?.success === false) {
+    throw new Error(payload.message || "Permintaan ditolak server.");
+  }
+  return payload && Object.prototype.hasOwnProperty.call(payload, "data")
+    ? payload.data
+    : payload;
+}
+
+function getSessionExpiryTime(value) {
+  if (typeof value !== "string" || !value.trim()) return Number.NaN;
+  const normalized = value.includes("T") ? value : value.replace(" ", "T");
+  return Date.parse(normalized);
+}
+
+function isSessionExpired(expiresAt) {
+  const expiryTime = getSessionExpiryTime(expiresAt);
+  return !Number.isFinite(expiryTime) || expiryTime <= Date.now();
 }
 
 function AppButton({ title, onPress, secondary, disabled, style }) {
@@ -384,8 +406,9 @@ function ArticleCard({ item, onPress }) {
 }
 
 export default function App() {
+  const insets = useSafeAreaInsets();
   const [tab, setTab] = useState("home");
-  const [apiBase, setApiBase] = useState("");
+  const [apiBase, setApiBase] = useState(DEFAULT_API_BASE_URL);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [urlDraft, setUrlDraft] = useState("");
   const [schedule, setSchedule] = useState([]);
@@ -396,7 +419,6 @@ export default function App() {
   const [sessionStorageReady, setSessionStorageReady] = useState(false);
   const [sessionCheckComplete, setSessionCheckComplete] = useState(false);
   const [sessionVerified, setSessionVerified] = useState(false);
-  const [sessionRefreshKey, setSessionRefreshKey] = useState(0);
   const [hasSessionToken, setHasSessionToken] = useState(false);
   const [online, setOnline] = useState(false);
   const [currentUser, setCurrentUser] = useState(null);
@@ -404,7 +426,6 @@ export default function App() {
   const [syncError, setSyncError] = useState("");
   const [storageError, setStorageError] = useState("");
   const [loginVisible, setLoginVisible] = useState(false);
-  const [loginRole, setLoginRole] = useState("petugas");
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
@@ -423,9 +444,11 @@ export default function App() {
   const outboxRef = useRef(outbox);
   const syncInProgress = useRef(false);
   const sessionTokenRef = useRef(null);
+  const sessionExpiresAtRef = useRef(null);
 
   const clearStoredSession = useCallback(async () => {
     sessionTokenRef.current = null;
+    sessionExpiresAtRef.current = null;
     setHasSessionToken(false);
     setSessionVerified(false);
     setSessionCheckComplete(true);
@@ -436,6 +459,7 @@ export default function App() {
       console.error("Gagal menghapus sesi PosBunda dari perangkat", error);
       setStorageError("Sesi lokal tidak dapat dihapus dari penyimpanan aman.");
     }
+    setLoginPassword("");
   }, []);
 
   const apiUrl = useCallback(
@@ -476,7 +500,7 @@ export default function App() {
     setLoadError("");
     const resource = tab === "articles" ? "artikel" : "jadwal";
     try {
-      const result = await getJson(apiUrl(`/api/${resource}`));
+      const result = getResponseData(await getJson(apiUrl(`/api/${resource}`)));
       if (!Array.isArray(result)) {
         throw new Error(`Format data ${resource} tidak sesuai.`);
       }
@@ -498,7 +522,6 @@ export default function App() {
     const results = await Promise.allSettled(
       tables.map((table) =>
         getJson(apiUrl(`/api/${table}`), {
-          credentials: "include",
           headers: sessionTokenRef.current
             ? { Authorization: `Bearer ${sessionTokenRef.current}` }
             : {},
@@ -515,11 +538,18 @@ export default function App() {
         failed.push(result.reason?.message || `Gagal memuat data ${table}.`);
         return;
       }
-      if (!Array.isArray(result.value)) {
+      let rows;
+      try {
+        rows = getResponseData(result.value);
+      } catch (error) {
+        failed.push(error.message || `Gagal memuat data ${table}.`);
+        return;
+      }
+      if (!Array.isArray(rows)) {
         failed.push(`Format data ${table} dari server tidak sesuai.`);
         return;
       }
-      next[table] = decodeServerRows(table, result.value, next);
+      next[table] = decodeServerRows(table, rows, next);
     });
 
     replaceRecords(next);
@@ -554,7 +584,12 @@ export default function App() {
       while (outboxRef.current.length > 0) {
         const operation = outboxRef.current[0];
         try {
-          const method = operation.action === "delete" ? "DELETE" : "POST";
+          const method =
+            operation.action === "delete"
+              ? "DELETE"
+              : operation.action === "update"
+                ? "PUT"
+                : "POST";
           let url = apiUrl(`/api/${operation.table}`);
           let body;
 
@@ -563,7 +598,7 @@ export default function App() {
               replaceOutbox((queue) => queue.filter((item) => item.opId !== operation.opId));
               continue;
             }
-            url += `?id=${encodeURIComponent(operation.serverId)}`;
+            url += `/${encodeURIComponent(operation.serverId)}`;
           } else {
             const row = (recordsRef.current[operation.table] || []).find(
               (item) => item._localId === operation.localId,
@@ -572,6 +607,12 @@ export default function App() {
               replaceOutbox((queue) => queue.filter((item) => item.opId !== operation.opId));
               continue;
             }
+            if (method === "PUT") {
+              if (!operation.serverId) {
+                throw new Error("ID data server tidak tersedia untuk perubahan.");
+              }
+              url += `/${encodeURIComponent(operation.serverId)}`;
+            }
             body = JSON.stringify(
               makeServerPayload(operation.table, row, recordsRef.current, currentUser),
             );
@@ -579,9 +620,10 @@ export default function App() {
 
           const response = await fetch(url, {
             method,
-            credentials: "include",
             headers: {
-              ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+              ...(method === "POST" || method === "PUT"
+                ? { "Content-Type": "application/json" }
+                : {}),
               ...(sessionTokenRef.current
                 ? { Authorization: `Bearer ${sessionTokenRef.current}` }
                 : {}),
@@ -592,19 +634,26 @@ export default function App() {
           try {
             result = await response.json();
           } catch {
-            if (response.ok) throw new Error("Respons server tidak dapat dibaca.");
+            if (response.status !== 204 && response.ok) {
+              throw new Error("Respons server tidak dapat dibaca.");
+            }
           }
           if (!response.ok) {
             if (response.status === 401) {
               await clearStoredSession();
               throw new Error("Sesi berakhir. Masuk kembali untuk menyinkronkan data.");
             }
-            throw new Error(result?.error || `Sinkronisasi gagal (${response.status}).`);
+            throw new Error(
+              result?.error ||
+                result?.message ||
+                `Sinkronisasi gagal (${response.status}).`,
+            );
           }
+          const responseData = getResponseData(result);
 
           let serverId = operation.serverId;
           if (operation.action === "create") {
-            serverId = Number(result?.id);
+            serverId = Number(responseData?.id);
             if (!Number.isSafeInteger(serverId) || serverId < 1) {
               throw new Error("Server tidak mengembalikan ID data yang baru dibuat.");
             }
@@ -670,7 +719,7 @@ export default function App() {
         if (!active) return;
         if (stored) {
           const saved = JSON.parse(stored);
-          setApiBase(saved.apiBase || "");
+          setApiBase(saved.apiBase || DEFAULT_API_BASE_URL);
           setSchedule(Array.isArray(saved.schedule) ? saved.schedule : []);
           setArticles(Array.isArray(saved.articles) ? saved.articles : []);
           const savedRecords = { ...EMPTY_RECORDS, ...(saved.records || {}) };
@@ -722,10 +771,30 @@ export default function App() {
   useEffect(() => {
     let active = true;
     SecureStore.getItemAsync(SESSION_STORAGE_KEY)
-      .then((token) => {
+      .then(async (storedSession) => {
         if (!active) return;
-        sessionTokenRef.current = token || null;
-        setHasSessionToken(Boolean(token));
+        if (!storedSession) return;
+        try {
+          const session = JSON.parse(storedSession);
+          if (
+            typeof session?.token === "string" &&
+            session.token &&
+            typeof session?.expiresAt === "string" &&
+            !isSessionExpired(session.expiresAt)
+          ) {
+            sessionTokenRef.current = session.token;
+            sessionExpiresAtRef.current = session.expiresAt;
+          } else {
+            await SecureStore.deleteItemAsync(SESSION_STORAGE_KEY);
+          }
+        } catch (error) {
+          if (error instanceof SyntaxError) {
+            await SecureStore.deleteItemAsync(SESSION_STORAGE_KEY);
+          } else {
+            throw error;
+          }
+        }
+        setHasSessionToken(Boolean(sessionTokenRef.current));
       })
       .catch((error) => {
         console.error("Gagal membaca sesi aman PosBunda", error);
@@ -742,63 +811,22 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!hydrated || !sessionStorageReady || !apiBase) return;
-    if (!online) {
-      setSessionVerified(false);
-      setSessionCheckComplete(true);
-      return;
-    }
-    if (!sessionTokenRef.current) {
+    if (!hydrated || !sessionStorageReady) return;
+    if (
+      !sessionTokenRef.current ||
+      isSessionExpired(sessionExpiresAtRef.current)
+    ) {
+      if (sessionTokenRef.current) clearStoredSession();
       setSessionVerified(false);
       setCurrentUser(null);
       setSessionCheckComplete(true);
       return;
     }
-    if (sessionVerified && sessionTokenRef.current) return;
-
-    let active = true;
-    const token = sessionTokenRef.current;
-    getJson(apiUrl("/api/auth/session"), {
-      method: "POST",
-      credentials: "include",
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(async (result) => {
-        if (!result.sessionToken) {
-          throw new Error("Server tidak mengembalikan token sesi aman.");
-        }
-        await SecureStore.setItemAsync(SESSION_STORAGE_KEY, result.sessionToken);
-        if (!active) return;
-        sessionTokenRef.current = result.sessionToken;
-        setHasSessionToken(true);
-        setCurrentUser(result.user || null);
-        setSessionVerified(true);
-        setSessionCheckComplete(true);
-        setLoginVisible(false);
-      })
-      .catch(async (error) => {
-        if (!active) return;
-        if (error?.status === 401) {
-          await clearStoredSession();
-          setSessionCheckComplete(true);
-        } else {
-          setSyncError(error?.message || "Tidak dapat memeriksa sesi server.");
-          if (!sessionTokenRef.current) setSessionCheckComplete(true);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [
-    apiBase,
-    apiUrl,
-    clearStoredSession,
-    hydrated,
-    online,
-    sessionStorageReady,
-    sessionRefreshKey,
-    sessionVerified,
-  ]);
+    setHasSessionToken(true);
+    setSessionVerified(true);
+    setSessionCheckComplete(true);
+    setLoginVisible(false);
+  }, [clearStoredSession, hydrated, sessionStorageReady]);
 
   useEffect(() => {
     if (!currentUser || !online || !sessionVerified) return;
@@ -840,13 +868,16 @@ export default function App() {
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
-        setSessionVerified(false);
-        setSessionRefreshKey((key) => key + 1);
+      if (
+        state === "active" &&
+        sessionTokenRef.current &&
+        isSessionExpired(sessionExpiresAtRef.current)
+      ) {
+        clearStoredSession();
       }
     });
     return () => subscription.remove();
-  }, []);
+  }, [clearStoredSession]);
 
   const submitLogin = async () => {
     if (!apiBase || !online) {
@@ -860,23 +891,31 @@ export default function App() {
 
     setLoginLoading(true);
     try {
-      const endpoint =
-        loginRole === "petugas" ? "/api/login-petugas" : "/api/login";
-      const result = await getJson(apiUrl(endpoint), {
+      const result = await getJson(apiUrl("/api/auth/login"), {
         method: "POST",
-        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           username: loginUsername.trim(),
           password: loginPassword,
-          client: "mobile",
         }),
       });
-      if (!result.sessionToken) {
-        throw new Error("Server tidak mengembalikan token sesi aman.");
+      if (result?.success !== true) {
+        throw new Error(result?.message || "Login ditolak server.");
       }
-      await SecureStore.setItemAsync(SESSION_STORAGE_KEY, result.sessionToken);
-      sessionTokenRef.current = result.sessionToken;
+      if (
+        typeof result.token !== "string" ||
+        !result.token ||
+        typeof result.expires_at !== "string" ||
+        isSessionExpired(result.expires_at)
+      ) {
+        throw new Error("Respons login tidak berisi token atau waktu kedaluwarsa yang valid.");
+      }
+      await SecureStore.setItemAsync(
+        SESSION_STORAGE_KEY,
+        JSON.stringify({ token: result.token, expiresAt: result.expires_at }),
+      );
+      sessionTokenRef.current = result.token;
+      sessionExpiresAtRef.current = result.expires_at;
       setHasSessionToken(true);
       setCurrentUser(result.user || null);
       setSessionVerified(true);
@@ -904,14 +943,19 @@ export default function App() {
     }
     if (online && apiBase) {
       try {
-        await getJson(apiUrl("/api/auth/session"), {
-          method: "DELETE",
-          credentials: "include",
+        const result = await getJson(apiUrl("/api/auth/logout"), {
+          method: "POST",
           headers: sessionTokenRef.current
             ? { Authorization: `Bearer ${sessionTokenRef.current}` }
             : {},
         });
+        getResponseData(result);
       } catch (error) {
+        if (error?.status === 401) {
+          await clearStoredSession();
+          setLoginVisible(true);
+          return;
+        }
         console.error("Gagal mengakhiri sesi PosBunda", error);
         Alert.alert(
           "Gagal keluar",
@@ -1460,7 +1504,15 @@ export default function App() {
                 }
                 onPress={async () => {
                   if (!sessionVerified) {
-                    setSessionRefreshKey((key) => key + 1);
+                    if (
+                      sessionTokenRef.current &&
+                      !isSessionExpired(sessionExpiresAtRef.current)
+                    ) {
+                      setSessionVerified(true);
+                    } else {
+                      await clearStoredSession();
+                      setLoginVisible(true);
+                    }
                     return;
                   }
                   await syncQueue();
@@ -1633,20 +1685,30 @@ export default function App() {
         animationType="slide"
         onRequestClose={() => setFormVisible(false)}
       >
-        <SafeAreaView style={styles.formModal}>
-          <View style={styles.formModalHeader}>
-            <Pressable onPress={() => setFormVisible(false)}>
-              <Text style={styles.linkText}>Batal</Text>
-            </Pressable>
-            <Text style={styles.formModalTitle}>
-              {editingRecord ? "Ubah" : "Tambah"} {config.label}
-            </Text>
-            <View style={{ width: 36 }} />
-          </View>
-          <ScrollView
-            contentContainerStyle={styles.formModalContent}
-            keyboardShouldPersistTaps="handled"
-          >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          style={styles.formModalKeyboard}
+        >
+          <SafeAreaView style={styles.formModal} edges={["top", "bottom"]}>
+            <View style={styles.formModalHeader}>
+              <Pressable onPress={() => setFormVisible(false)}>
+                <Text style={styles.linkText}>Batal</Text>
+              </Pressable>
+              <Text style={styles.formModalTitle}>
+                {editingRecord ? "Ubah" : "Tambah"} {config.label}
+              </Text>
+              <View style={{ width: 36 }} />
+            </View>
+            <ScrollView
+              style={styles.formModalScroll}
+              contentContainerStyle={[
+                styles.formModalContent,
+                { paddingBottom: Math.max(35, insets.bottom + 24) },
+              ]}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+              automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
+            >
             {!online ? (
               <View style={styles.offlineHint}>
                 <Text style={styles.offlineHintText}>
@@ -1771,8 +1833,9 @@ export default function App() {
               disabled={syncing}
               style={styles.formSubmit}
             />
-          </ScrollView>
-        </SafeAreaView>
+            </ScrollView>
+          </SafeAreaView>
+        </KeyboardAvoidingView>
       </Modal>
     );
   };
@@ -1883,79 +1946,67 @@ export default function App() {
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.modalBackdrop}
         >
-          <View style={styles.settingsSheet}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.pageTitle}>Masuk PosBunda</Text>
-            <Text style={styles.pageSubtitle}>
-              Masuk diperlukan untuk mengirim perubahan dan memuat data dari server.
-            </Text>
-            <View style={styles.choiceRow}>
-              {[
-                { label: "Petugas", value: "petugas" },
-                { label: "Admin", value: "admin" },
-              ].map((item) => (
-                <Pressable
-                  key={item.value}
-                  onPress={() => setLoginRole(item.value)}
-                  style={[
-                    styles.choiceChip,
-                    loginRole === item.value && styles.choiceChipSelected,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.choiceText,
-                      loginRole === item.value && styles.choiceTextSelected,
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <Text style={styles.inputLabel}>Username</Text>
-            <TextInput
-              accessibilityLabel="Username"
-              value={loginUsername}
-              onChangeText={setLoginUsername}
-              autoCapitalize="none"
-              autoCorrect={false}
-              placeholder="Username"
-              placeholderTextColor="#98A39A"
-              style={styles.input}
-            />
-            <Text style={[styles.inputLabel, styles.passwordLabel]}>Password</Text>
-            <TextInput
-              accessibilityLabel="Password"
-              value={loginPassword}
-              onChangeText={setLoginPassword}
-              secureTextEntry
-              placeholder="Password"
-              placeholderTextColor="#98A39A"
-              style={styles.input}
-            />
-            <AppButton
-              title={loginLoading ? "Memeriksa..." : "Masuk dan sinkronkan"}
-              onPress={submitLogin}
-              disabled={loginLoading || !online}
-              style={styles.loginSubmit}
-            />
-            {!online || !apiBase ? (
-              <AppButton
-                title={!online ? "Nanti, gunakan mode offline" : "Atur server"}
-                secondary
-                onPress={() => {
-                  setLoginVisible(false);
-                  setLoginPassword("");
-                  if (online && !apiBase) {
-                    setUrlDraft(apiBase);
-                    setSettingsVisible(true);
-                  }
-                }}
-                style={styles.cancelButton}
+          <ScrollView
+            style={styles.modalSheetScroll}
+            contentContainerStyle={styles.modalSheetScrollContent}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          >
+            <View
+              style={[
+                styles.settingsSheet,
+                { paddingBottom: Math.max(28, insets.bottom + 16) },
+              ]}
+            >
+              <View style={styles.sheetHandle} />
+              <Text style={styles.pageTitle}>Masuk PosBunda</Text>
+              <Text style={styles.pageSubtitle}>
+                Masuk diperlukan untuk mengirim perubahan dan memuat data dari server.
+              </Text>
+              <Text style={styles.inputLabel}>Username</Text>
+              <TextInput
+                accessibilityLabel="Username"
+                value={loginUsername}
+                onChangeText={setLoginUsername}
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="Username"
+                placeholderTextColor="#98A39A"
+                style={styles.input}
               />
-            ) : null}
-          </View>
+              <Text style={[styles.inputLabel, styles.passwordLabel]}>Password</Text>
+              <TextInput
+                accessibilityLabel="Password"
+                value={loginPassword}
+                onChangeText={setLoginPassword}
+                secureTextEntry
+                placeholder="Password"
+                placeholderTextColor="#98A39A"
+                style={styles.input}
+              />
+              <AppButton
+                title={loginLoading ? "Memeriksa..." : "Masuk dan sinkronkan"}
+                onPress={submitLogin}
+                disabled={loginLoading || !online}
+                style={styles.loginSubmit}
+              />
+              {!online || !apiBase ? (
+                <AppButton
+                  title={!online ? "Nanti, gunakan mode offline" : "Atur server"}
+                  secondary
+                  onPress={() => {
+                    setLoginVisible(false);
+                    setLoginPassword("");
+                    if (online && !apiBase) {
+                      setUrlDraft(apiBase);
+                      setSettingsVisible(true);
+                    }
+                  }}
+                  style={styles.cancelButton}
+                />
+              ) : null}
+            </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -1969,37 +2020,49 @@ export default function App() {
           behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.modalBackdrop}
         >
-          <View style={styles.settingsSheet}>
-            <View style={styles.sheetHandle} />
-            <Text style={styles.pageTitle}>Hubungkan server</Text>
-            <Text style={styles.pageSubtitle}>
-              Masukkan alamat website PosBunda yang memiliki API jadwal, artikel, dan
-              KMS. Alamat dan data offline tersimpan di perangkat.
-            </Text>
-            <Text style={styles.inputLabel}>Alamat server</Text>
-            <TextInput
-              accessibilityLabel="Alamat server PosBunda"
-              value={urlDraft}
-              onChangeText={setUrlDraft}
-              placeholder="https://posbunda.example.id"
-              placeholderTextColor="#98A39A"
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              style={styles.input}
-            />
-            <Text style={styles.privacyNote}>
-              Di HP, jangan gunakan localhost. Untuk uji lokal, gunakan alamat IP
-              komputer pada Wi-Fi yang sama. Untuk akses jarak jauh, gunakan HTTPS.
-            </Text>
-            <AppButton title="Simpan alamat server" onPress={saveServerUrl} />
-            <AppButton
-              title="Batal"
-              secondary
-              onPress={() => setSettingsVisible(false)}
-              style={styles.cancelButton}
-            />
-          </View>
+          <ScrollView
+            style={styles.modalSheetScroll}
+            contentContainerStyle={styles.modalSheetScrollContent}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+          >
+            <View
+              style={[
+                styles.settingsSheet,
+                { paddingBottom: Math.max(28, insets.bottom + 16) },
+              ]}
+            >
+              <View style={styles.sheetHandle} />
+              <Text style={styles.pageTitle}>Hubungkan server</Text>
+              <Text style={styles.pageSubtitle}>
+                Masukkan alamat website PosBunda yang memiliki API jadwal, artikel, dan
+                KMS. Alamat dan data offline tersimpan di perangkat.
+              </Text>
+              <Text style={styles.inputLabel}>Alamat server</Text>
+              <TextInput
+                accessibilityLabel="Alamat server PosBunda"
+                value={urlDraft}
+                onChangeText={setUrlDraft}
+                placeholder={DEFAULT_API_BASE_URL}
+                placeholderTextColor="#98A39A"
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="url"
+                style={styles.input}
+              />
+              <Text style={styles.privacyNote}>
+                Di HP, jangan gunakan localhost. Untuk uji lokal, gunakan alamat IP
+                komputer pada Wi-Fi yang sama. Untuk akses jarak jauh, gunakan HTTPS.
+              </Text>
+              <AppButton title="Simpan alamat server" onPress={saveServerUrl} />
+              <AppButton
+                title="Batal"
+                secondary
+                onPress={() => setSettingsVisible(false)}
+                style={styles.cancelButton}
+              />
+            </View>
+          </ScrollView>
         </KeyboardAvoidingView>
       </Modal>
 
@@ -2372,7 +2435,9 @@ const styles = StyleSheet.create({
     marginTop: 12,
     marginBottom: 10,
   },
+  formModalKeyboard: { flex: 1 },
   formModal: { flex: 1, backgroundColor: COLORS.background },
+  formModalScroll: { flex: 1 },
   formModalHeader: {
     minHeight: 58,
     paddingHorizontal: 20,
@@ -2435,6 +2500,8 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
   cancelButton: { marginTop: 9 },
+  modalSheetScroll: { flex: 1 },
+  modalSheetScrollContent: { flexGrow: 1, justifyContent: "flex-end" },
   articleModal: { flex: 1, backgroundColor: COLORS.background },
   articleModalHeader: { paddingHorizontal: 20, paddingVertical: 16 },
   articleModalContent: { paddingHorizontal: 22, paddingBottom: 32, paddingTop: 12 },
