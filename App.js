@@ -123,6 +123,13 @@ const PUBLIC_TABS = [
 ];
 
 const POSBUNDA_PHONE = "0812-0000-0000";
+const API_TABLE_BY_RESOURCE = {
+  orang_tua: "users_mobile",
+};
+
+function getApiTable(resource) {
+  return API_TABLE_BY_RESOURCE[resource] || resource;
+}
 
 const ADMIN_TABS = [
   { key: "home", label: "Dashboard", icon: "⌂" },
@@ -186,10 +193,16 @@ const RECORD_TYPES = [
           { label: "Perempuan", value: "P" },
         ],
       },
-      { key: "tanggal_lahir", label: "Tanggal lahir (YYYY-MM-DD)", type: "date" },
-      { key: "nama_orang_tua", label: "Nama orang tua" },
-      { key: "sekolah", label: "Sekolah" },
+      { key: "tgl_lahir", label: "Tanggal lahir (YYYY-MM-DD)", type: "date" },
+      { key: "tb", label: "Tinggi badan (cm)", type: "number" },
+      { key: "bb", label: "Berat badan (kg)", type: "number" },
+      { key: "tensi", label: "Tekanan darah" },
+      { key: "lp", label: "Lingkar perut (cm)", type: "number" },
+      { key: "lla", label: "LiLA (cm)", type: "number" },
+      { key: "tb_u", label: "Tinggi menurut umur" },
+      { key: "tbc", label: "Skrining TBC" },
       { key: "alamat", label: "Alamat", multiline: true },
+      { key: "keterangan", label: "Keterangan", multiline: true },
     ],
   },
   {
@@ -207,7 +220,7 @@ const RECORD_TYPES = [
           { label: "Perempuan", value: "P" },
         ],
       },
-      { key: "tanggal_lahir", label: "Tanggal lahir", type: "date" },
+      { key: "tgl_lahir", label: "Tanggal lahir", type: "date" },
       {
         key: "jenjang",
         label: "Jenjang",
@@ -217,6 +230,15 @@ const RECORD_TYPES = [
       },
       { key: "nama_orang_tua", label: "Nama orang tua" },
       { key: "alamat", label: "Alamat", multiline: true },
+    ],
+  },
+  {
+    key: "orang_tua",
+    label: "Data Orang Tua",
+    fields: [
+      { key: "nama_lengkap", label: "Nama orang tua", required: true },
+      { key: "alamat", label: "Alamat", multiline: true },
+      { key: "no_hp", label: "Nomor HP", keyboardType: "phone-pad" },
     ],
   },
   {
@@ -1131,7 +1153,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     const tables = ["balita", "pertumbuhan"];
     const results = await Promise.allSettled(
       tables.map((table) =>
-        getJson(apiUrl(`/api/${table}`), {
+        getJson(apiUrl(`/api/${getApiTable(table)}`), {
           headers: sessionTokenRef.current
             ? { Authorization: `Bearer ${sessionTokenRef.current}` }
             : {},
@@ -1206,7 +1228,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           : [recordType];
     const results = await Promise.allSettled(
       tables.map((table) =>
-        getJson(apiUrl(`/api/${table}`), {
+        getJson(apiUrl(`/api/${getApiTable(table)}`), {
           headers: sessionTokenRef.current
             ? { Authorization: `Bearer ${sessionTokenRef.current}` }
             : {},
@@ -1254,44 +1276,60 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const loadResourceSchema = useCallback(
     async (resource) => {
       const cachedSchema = resourceSchemas[resource];
-      if (cachedSchema) return cachedSchema;
-      if (resource === "tk_paud") {
+      const staticSchema = RECORD_TYPES.find((item) => item.key === resource);
+      if (!online || !currentUser || !sessionVerified) {
+        if (cachedSchema) return cachedSchema;
+        if (staticSchema) return staticSchema;
         const row = (recordsRef.current[resource] || []).find(
           (item) => item._syncState !== "pending_delete",
         );
         const inferredSchema = row ? inferResourceSchema(resource, row) : null;
-        if (inferredSchema) {
-          setResourceSchemas((current) => ({
-            ...current,
-            [resource]: inferredSchema,
-          }));
-          setSchemaErrors((current) => ({ ...current, [resource]: "" }));
-          return inferredSchema;
-        }
+        if (inferredSchema) return inferredSchema;
+        throw new Error(
+          `Skema formulir ${resource} belum tersimpan. Sambungkan internet dan masuk untuk memuatnya.`,
+        );
       }
-      const staticSchema = RECORD_TYPES.find((item) => item.key === resource);
-      if (staticSchema) return staticSchema;
 
-      const row = (recordsRef.current[resource] || []).find(
-        (item) => item._syncState !== "pending_delete",
-      );
-      const inferredSchema = row ? inferResourceSchema(resource, row) : null;
-      if (inferredSchema) {
-        setResourceSchemas((current) => ({
-          ...current,
-          [resource]: inferredSchema,
-        }));
+      try {
+        const response = await getJson(
+          apiUrl(`/api/${getApiTable(resource)}?schema=1`),
+          {
+            headers: sessionTokenRef.current
+              ? { Authorization: `Bearer ${sessionTokenRef.current}` }
+              : {},
+          },
+        );
+        const schema = normalizeResourceSchema(
+          resource,
+          getResponseData(response),
+        );
+        setResourceSchemas((current) => ({ ...current, [resource]: schema }));
         setSchemaErrors((current) => ({ ...current, [resource]: "" }));
-        return inferredSchema;
+        return schema;
+      } catch (error) {
+        if (error?.status === 401) await clearStoredSession();
+        if (cachedSchema) return cachedSchema;
+        if (staticSchema) return staticSchema;
+        const row = (recordsRef.current[resource] || []).find(
+          (item) => item._syncState !== "pending_delete",
+        );
+        const inferredSchema = row ? inferResourceSchema(resource, row) : null;
+        if (inferredSchema) return inferredSchema;
+        const message =
+          error?.message ||
+          `Gagal memuat metadata kolom ${resource} dari server.`;
+        setSchemaErrors((current) => ({ ...current, [resource]: message }));
+        throw error;
       }
-
-      const error = new Error(
-        `Server belum menyediakan metadata atau data contoh untuk formulir ${resource}.`,
-      );
-      setSchemaErrors((current) => ({ ...current, [resource]: error.message }));
-      throw error;
     },
-    [resourceSchemas],
+    [
+      apiUrl,
+      clearStoredSession,
+      currentUser,
+      online,
+      resourceSchemas,
+      sessionVerified,
+    ],
   );
 
   const syncQueue = useCallback(async () => {
@@ -1314,7 +1352,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
         const operation = outboxRef.current[0];
         try {
           const method = operation.action === "delete" ? "DELETE" : "POST";
-          let url = apiUrl(`/api/${operation.table}`);
+          let url = apiUrl(`/api/${getApiTable(operation.table)}`);
           let body;
 
           if (method === "DELETE") {
@@ -1750,8 +1788,8 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     }
     if (sessionTokenRef.current && online && apiBase) {
       try {
-        const result = await getJson(apiUrl("/api/auth/logout"), {
-          method: "POST",
+        const result = await getJson(apiUrl("/api/auth/session"), {
+          method: "DELETE",
           headers: sessionTokenRef.current
             ? { Authorization: `Bearer ${sessionTokenRef.current}` }
             : {},
@@ -1785,37 +1823,29 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     if (!apiBase || !online || !sessionVerified) return;
     setParentLoading(true);
     setParentLoadError("");
-    let notFoundError = null;
     try {
-      for (const path of ["/api/orang_tua", "/api/orang-tua"]) {
-        try {
-          const response = await getJson(apiUrl(path), {
-            headers: sessionTokenRef.current
-              ? { Authorization: `Bearer ${sessionTokenRef.current}` }
-              : {},
-          });
-          const rows = getResponseData(response);
-          if (!Array.isArray(rows)) {
-            throw new Error("Format data orang tua dari server tidak sesuai.");
-          }
-          replaceRecords((current) => ({
-            ...current,
-            orang_tua: decodeServerRows("orang_tua", rows, current),
-          }));
-          return;
-        } catch (error) {
-          if (error?.status === 404) {
-            notFoundError = error;
-            continue;
-          }
-          if (error?.status === 401) clearStoredSession();
-          throw error;
-        }
-      }
-      throw new Error(
-        notFoundError?.message ||
-          "Endpoint data orang tua tidak tersedia di server PosBunda.",
+      const response = await getJson(
+        apiUrl(`/api/${getApiTable("orang_tua")}`),
+        {
+          headers: sessionTokenRef.current
+            ? { Authorization: `Bearer ${sessionTokenRef.current}` }
+            : {},
+        },
       );
+      const rows = getResponseData(response);
+      if (!Array.isArray(rows)) {
+        throw new Error("Format data orang tua dari server tidak sesuai.");
+      }
+      replaceRecords((current) => ({
+        ...current,
+        orang_tua: decodeServerRows("orang_tua", rows, current),
+      }));
+      setParentLoadError("");
+    } catch (error) {
+      if (error?.status === 401) clearStoredSession();
+      const message = error?.message || "Gagal memuat data orang tua dari server.";
+      setParentLoadError(message);
+      throw error;
     } finally {
       setParentLoading(false);
     }
