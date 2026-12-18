@@ -10,8 +10,8 @@ import React, {
 import {
   ActivityIndicator,
   AppState,
+  Animated,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -28,6 +28,8 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
 import * as SecureStore from "expo-secure-store";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
 import {
   SafeAreaProvider,
   SafeAreaView,
@@ -124,27 +126,20 @@ const POSBUNDA_PHONE = "0812-0000-0000";
 
 const ADMIN_TABS = [
   { key: "home", label: "Dashboard", icon: "⌂" },
-  { key: "records", label: "CRUD Data", icon: "▣" },
-  { key: "adminMenu", label: "Layanan", icon: "☰" },
+  { key: "adminMenu", label: "CRUD Data", icon: "▣" },
 ];
 
 const HEALTH_RESOURCES = [
   { key: "balita", label: "Data Balita", group: "Data Prasekolah" },
+  { key: "praremaja", label: "Data Praremaja", group: "Data Prasekolah" },
   { key: "tk_paud", label: "Data TK/PAUD", group: "Data Prasekolah" },
   { key: "sekolah", label: "Data Sekolah", group: "Data Sekolah" },
   { key: "remaja", label: "Data Remaja", group: "Data Sekolah" },
   { key: "dewasa", label: "Data Dewasa", group: "Pelayanan Kesehatan" },
-  { key: "pralansia", label: "Data Pralansia", group: "Pelayanan Kesehatan" },
   { key: "lansia", label: "Data Lansia", group: "Pelayanan Kesehatan" },
   { key: "ibu", label: "Data Ibu", group: "Pelayanan Kesehatan" },
-  { key: "orang_tua", label: "Data Orang Tua", group: "Pelayanan Kesehatan" },
   { key: "imunisasi", label: "Imunisasi", group: "Pelayanan Kesehatan" },
   { key: "pertumbuhan", label: "Pertumbuhan", group: "Pelayanan Kesehatan" },
-  {
-    key: "riwayat_pelayanan",
-    label: "Riwayat Pelayanan",
-    group: "Pelayanan Kesehatan",
-  },
   { key: "jadwal", label: "Jadwal Posyandu", group: "Pelayanan Kesehatan" },
 ];
 
@@ -171,6 +166,27 @@ const RECORD_TYPES = [
       },
       { key: "tglLahir", label: "Tanggal lahir (YYYY-MM-DD)", type: "date" },
       { key: "namaIbu", label: "Nama orang tua" },
+      { key: "alamat", label: "Alamat", multiline: true },
+    ],
+  },
+  {
+    key: "praremaja",
+    label: "Praremaja",
+    fields: [
+      { key: "nama", label: "Nama lengkap", required: true },
+      { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 16 },
+      {
+        key: "jenis_kelamin",
+        label: "Jenis kelamin",
+        type: "select",
+        options: [
+          { label: "Laki-laki", value: "L" },
+          { label: "Perempuan", value: "P" },
+        ],
+      },
+      { key: "tanggal_lahir", label: "Tanggal lahir (YYYY-MM-DD)", type: "date" },
+      { key: "nama_orang_tua", label: "Nama orang tua" },
+      { key: "sekolah", label: "Sekolah" },
       { key: "alamat", label: "Alamat", multiline: true },
     ],
   },
@@ -231,21 +247,29 @@ const RECORD_TYPES = [
       { key: "obat_obatan", label: "Obat-obatan", multiline: true },
     ],
   },
+  {
+    key: "jadwal",
+    label: "Jadwal Posyandu",
+    fields: [
+      { key: "nama_kegiatan", label: "Nama kegiatan", required: true },
+      { key: "tanggal", label: "Tanggal (YYYY-MM-DD)", type: "date", required: true },
+      { key: "jam", label: "Jam" },
+      { key: "lokasi", label: "Lokasi" },
+    ],
+  },
 ];
 
 const EMPTY_RECORDS = {
   balita: [],
+  praremaja: [],
   tk_paud: [],
   sekolah: [],
   remaja: [],
   dewasa: [],
-  pralansia: [],
   lansia: [],
-  orang_tua: [],
   pertumbuhan: [],
   imunisasi: [],
   ibu: [],
-  riwayat_pelayanan: [],
   jadwal: [],
 };
 
@@ -266,10 +290,10 @@ function normalizeResourceSchema(resource, definition) {
       const rawType = String(field.type || "text").toLowerCase();
       const type =
         /^(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|number)(\(|$)/.test(
-            rawType,
+          rawType,
         )
           ? "number"
-            : rawType === "date"
+          : ["date", "datetime", "timestamp"].includes(rawType)
             ? "date"
             : ["enum", "select", "boolean"].includes(rawType)
               ? "select"
@@ -296,7 +320,8 @@ function normalizeResourceSchema(resource, definition) {
             : [],
         multiline: type === "multiline" || Boolean(field.multiline),
       };
-    });
+    })
+    .filter((field) => !["id", "created_at", "updated_at"].includes(field.key));
 
   if (fields.length === 0) {
     throw new Error(`Metadata ${resource} tidak memiliki kolom yang dapat diisi.`);
@@ -307,6 +332,40 @@ function normalizeResourceSchema(resource, definition) {
     label: definition.label || resourceInfo?.label || resource,
     fields,
   };
+}
+
+function inferResourceSchema(resource, row) {
+  const fields = Object.entries(row || {})
+    .filter(([name]) => !name.startsWith("_"))
+    .filter(
+      ([name]) =>
+        !["id", "created_at", "updated_at", "deleted_at"].includes(
+          name.toLowerCase(),
+        ),
+    )
+    .map(([name, value]) => {
+      const lowerName = name.toLowerCase();
+      const type =
+        /(^|_)(tanggal|tgl|date|lahir)(_|$)/.test(lowerName) ||
+        lowerName.endsWith("_at")
+          ? "date"
+          : typeof value === "number"
+            ? "number"
+            : typeof value === "boolean"
+              ? "select"
+              : /catatan|alamat|keterangan|deskripsi/.test(lowerName)
+                ? "multiline"
+                : "text";
+      return {
+        name,
+        label: name.replace(/_/g, " "),
+        type,
+        required: false,
+      };
+    });
+
+  if (!fields.length) return null;
+  return normalizeResourceSchema(resource, { fields });
 }
 
 function createLocalId() {
@@ -374,7 +433,14 @@ function getChildByReference(records, reference) {
   );
 }
 
-function makeServerPayload(table, record, records, user, configOverride) {
+function makeServerPayload(
+  table,
+  record,
+  records,
+  user,
+  configOverride,
+  serverId = null,
+) {
   const config =
     configOverride || RECORD_TYPES.find((item) => item.key === table);
   if (!config) throw new Error("Jenis data tidak didukung.");
@@ -409,7 +475,64 @@ function makeServerPayload(table, record, records, user, configOverride) {
   if (table === "balita" && user?.role === "petugas_posyandu") {
     payload.petugas_id = user.id;
   }
+  if (serverId) payload.id = serverId;
   return payload;
+}
+
+function getChildNutritionStatus(child, records) {
+  const childId = child._serverId || child.id;
+  const growthRecords = (records.pertumbuhan || [])
+    .filter((entry) => {
+      const relatedId =
+        entry.balitaId || entry.balita_id || entry.id_balita || entry.child_id;
+      return (
+        entry._balitaLocalId === child._localId ||
+        (relatedId != null && String(relatedId) === String(childId))
+      );
+    })
+    .sort((left, right) =>
+      String(right.tanggal || right.created_at || "").localeCompare(
+        String(left.tanggal || left.created_at || ""),
+      ),
+    );
+  const values = [
+    ...(growthRecords.length
+      ? [
+          growthRecords[0].status_gizi,
+          growthRecords[0].statusGizi,
+          growthRecords[0].status,
+          growthRecords[0].status_gizi_balita,
+          growthRecords[0].klasifikasi_gizi,
+          growthRecords[0].kategori_gizi,
+          growthRecords[0].status_stunting,
+        ]
+      : []),
+    child.status_gizi,
+    child.statusGizi,
+    child.status,
+    child.status_gizi_balita,
+    child.klasifikasi_gizi,
+    child.kategori_gizi,
+    child.status_stunting,
+  ]
+    .filter((value) => value != null && String(value).trim())
+    .map((value) => String(value).trim().toLowerCase());
+
+  for (const value of values) {
+    if (/risiko|resiko|risk/.test(value)) return "risiko";
+    if (/stunt/.test(value)) return "stunting";
+    if (/normal|gizi baik/.test(value)) return "normal";
+  }
+  return "belum_diketahui";
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
 function formatDate(value) {
@@ -690,6 +813,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const { colors: COLORS, styles } = useAppTheme();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState("home");
+  const partnerMarqueeX = useRef(new Animated.Value(0)).current;
   const [apiBase, setApiBase] = useState(DEFAULT_API_BASE_URL);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [urlDraft, setUrlDraft] = useState("");
@@ -714,6 +838,8 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
   const [recordType, setRecordType] = useState("balita");
+  const [balitaStatusFilter, setBalitaStatusFilter] = useState("semua");
+  const [pdfLoading, setPdfLoading] = useState(false);
   const [formVisible, setFormVisible] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [formValues, setFormValues] = useState({});
@@ -730,6 +856,21 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const sessionTokenRef = useRef(null);
   const sessionExpiresAtRef = useRef(null);
   const isAuthenticated = Boolean(currentUser && sessionVerified);
+
+  useEffect(() => {
+    if (tab !== "home" || isAuthenticated) return undefined;
+    partnerMarqueeX.setValue(0);
+    const marquee = Animated.loop(
+      Animated.timing(partnerMarqueeX, {
+        toValue: -720,
+        duration: 26000,
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+    );
+    marquee.start();
+    return () => marquee.stop();
+  }, [isAuthenticated, partnerMarqueeX, tab]);
 
   const clearStoredSession = useCallback(async () => {
     sessionTokenRef.current = null;
@@ -775,6 +916,49 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       .sort((a, b) => String(a.tanggal).localeCompare(String(b.tanggal)));
   }, [schedule]);
 
+  const loadDashboardSummary = useCallback(async () => {
+    if (!apiBase || !online || !currentUser || !sessionVerified) return;
+    const tables = ["balita", "pertumbuhan"];
+    const results = await Promise.allSettled(
+      tables.map((table) =>
+        getJson(apiUrl(`/api/${table}`), {
+          headers: sessionTokenRef.current
+            ? { Authorization: `Bearer ${sessionTokenRef.current}` }
+            : {},
+        }),
+      ),
+    );
+    const next = { ...recordsRef.current };
+    const errors = [];
+    results.forEach((result, index) => {
+      const table = tables[index];
+      if (result.status !== "fulfilled") {
+        if (result.reason?.status === 401) clearStoredSession();
+        errors.push(result.reason?.message || `Gagal memuat data ${table}.`);
+        return;
+      }
+      try {
+        const rows = getResponseData(result.value);
+        if (!Array.isArray(rows)) {
+          throw new Error(`Format data ${table} dari server tidak sesuai.`);
+        }
+        next[table] = decodeServerRows(table, rows, next);
+      } catch (error) {
+        errors.push(error.message || `Gagal memuat data ${table}.`);
+      }
+    });
+    replaceRecords(next);
+    if (errors.length) setSyncError(errors.join(" "));
+  }, [
+    apiBase,
+    apiUrl,
+    clearStoredSession,
+    currentUser,
+    online,
+    replaceRecords,
+    sessionVerified,
+  ]);
+
   const loadContent = useCallback(async () => {
     if (!apiBase || !online || !["home", "schedule", "articles"].includes(tab)) {
       if (!online) setLoadError("");
@@ -805,9 +989,11 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       RECORD_TYPES.find((item) => item.key === recordType);
     const needsBalita = config?.fields.some((field) => field.type === "child");
     const tables =
-      needsBalita && recordType !== "balita"
-        ? ["balita", recordType]
-        : [recordType];
+      recordType === "balita"
+        ? ["balita", "pertumbuhan"]
+        : needsBalita
+          ? ["balita", recordType]
+          : [recordType];
     const results = await Promise.allSettled(
       tables.map((table) =>
         getJson(apiUrl(`/api/${table}`), {
@@ -856,40 +1042,32 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   ]);
 
   const loadResourceSchema = useCallback(
-    async (resource, force = false) => {
-      if (resourceSchemas[resource] && !force) return resourceSchemas[resource];
-      if (!online || !currentUser || !sessionVerified) {
-        return resourceSchemas[resource] || null;
+    async (resource) => {
+      const cachedSchema = resourceSchemas[resource];
+      if (cachedSchema) return cachedSchema;
+      const staticSchema = RECORD_TYPES.find((item) => item.key === resource);
+      if (staticSchema) return staticSchema;
+
+      const row = (recordsRef.current[resource] || []).find(
+        (item) => item._syncState !== "pending_delete",
+      );
+      const inferredSchema = row ? inferResourceSchema(resource, row) : null;
+      if (inferredSchema) {
+        setResourceSchemas((current) => ({
+          ...current,
+          [resource]: inferredSchema,
+        }));
+        setSchemaErrors((current) => ({ ...current, [resource]: "" }));
+        return inferredSchema;
       }
 
-      setSchemaErrors((current) => ({ ...current, [resource]: "" }));
-      try {
-        const payload = await getJson(apiUrl(`/api/${resource}/schema`), {
-          headers: sessionTokenRef.current
-            ? { Authorization: `Bearer ${sessionTokenRef.current}` }
-            : {},
-        });
-        const schema = normalizeResourceSchema(
-          resource,
-          getResponseData(payload),
-        );
-        setResourceSchemas((current) => ({ ...current, [resource]: schema }));
-        return schema;
-      } catch (error) {
-        if (error?.status === 401) await clearStoredSession();
-        const message = error?.message || `Gagal memuat metadata ${resource}.`;
-        setSchemaErrors((current) => ({ ...current, [resource]: message }));
-        throw error;
-      }
+      const error = new Error(
+        `Server belum menyediakan metadata atau data contoh untuk formulir ${resource}.`,
+      );
+      setSchemaErrors((current) => ({ ...current, [resource]: error.message }));
+      throw error;
     },
-    [
-      apiUrl,
-      clearStoredSession,
-      currentUser,
-      online,
-      resourceSchemas,
-      sessionVerified,
-    ],
+    [resourceSchemas],
   );
 
   const syncQueue = useCallback(async () => {
@@ -911,12 +1089,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       while (outboxRef.current.length > 0) {
         const operation = outboxRef.current[0];
         try {
-          const method =
-            operation.action === "delete"
-              ? "DELETE"
-              : operation.action === "update"
-                ? "PUT"
-                : "POST";
+          const method = operation.action === "delete" ? "DELETE" : "POST";
           let url = apiUrl(`/api/${operation.table}`);
           let body;
 
@@ -925,7 +1098,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
               replaceOutbox((queue) => queue.filter((item) => item.opId !== operation.opId));
               continue;
             }
-            url += `/${encodeURIComponent(operation.serverId)}`;
+            url += `?id=${encodeURIComponent(operation.serverId)}`;
           } else {
             const row = (recordsRef.current[operation.table] || []).find(
               (item) => item._localId === operation.localId,
@@ -934,11 +1107,8 @@ function PosBundaApp({ darkMode, setDarkMode }) {
               replaceOutbox((queue) => queue.filter((item) => item.opId !== operation.opId));
               continue;
             }
-            if (method === "PUT") {
-              if (!operation.serverId) {
-                throw new Error("ID data server tidak tersedia untuk perubahan.");
-              }
-              url += `/${encodeURIComponent(operation.serverId)}`;
+            if (operation.action === "update" && !operation.serverId) {
+              throw new Error("ID data server tidak tersedia untuk perubahan.");
             }
             body = JSON.stringify(
               makeServerPayload(
@@ -948,6 +1118,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
                 currentUser,
                 resourceSchemas[operation.table] ||
                   RECORD_TYPES.find((item) => item.key === operation.table),
+                operation.action === "update" ? operation.serverId : null,
               ),
             );
           }
@@ -955,7 +1126,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           const response = await fetch(url, {
             method,
             headers: {
-              ...(method === "POST" || method === "PUT"
+              ...(method === "POST"
                 ? { "Content-Type": "application/json" }
                 : {}),
               ...(sessionTokenRef.current
@@ -965,11 +1136,13 @@ function PosBundaApp({ darkMode, setDarkMode }) {
             body,
           });
           let result = {};
+          let responseText = "";
           try {
-            result = await response.json();
+            responseText = response.status === 204 ? "" : await response.text();
+            if (responseText.trim()) result = JSON.parse(responseText);
           } catch {
-            if (response.status !== 204 && response.ok) {
-              throw new Error("Respons server tidak dapat dibaca.");
+            if (response.ok) {
+              throw new Error("Server mengirim respons non-JSON saat menyimpan data.");
             }
           }
           if (!response.ok) {
@@ -980,6 +1153,9 @@ function PosBundaApp({ darkMode, setDarkMode }) {
             throw new Error(
               result?.error ||
                 result?.message ||
+                (response.status === 404
+                  ? `Endpoint atau tabel ${operation.table} tidak tersedia di backend (HTTP 404).`
+                  : "") ||
                 `Sinkronisasi gagal (${response.status}).`,
             );
           }
@@ -1202,6 +1378,12 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   ]);
 
   useEffect(() => {
+    if (tab === "home" && currentUser && online && sessionVerified) {
+      loadDashboardSummary();
+    }
+  }, [currentUser, loadDashboardSummary, online, sessionVerified, tab]);
+
+  useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
       if (
         state === "active" &&
@@ -1329,6 +1511,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
 
   const selectHealthResource = (resource) => {
     setRecordType(resource);
+    if (resource !== "balita") setBalitaStatusFilter("semua");
     setTab("records");
   };
 
@@ -1665,13 +1848,129 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     }
   };
 
+  const exportRecordsPdf = async () => {
+    const config = getRecordConfig(recordType);
+    if (!config) {
+      Alert.alert("PDF tidak tersedia", "Skema kolom data ini belum tersedia.");
+      return;
+    }
+
+    const rows = (recordsRef.current[recordType] || []).filter(
+      (row) => row._syncState !== "pending_delete",
+    );
+    const filteredRows =
+      recordType === "balita" && balitaStatusFilter !== "semua"
+        ? rows.filter(
+            (row) =>
+              getChildNutritionStatus(row, recordsRef.current) ===
+              balitaStatusFilter,
+          )
+        : rows;
+    if (!filteredRows.length) {
+      Alert.alert("Tidak ada data", "Tidak ada data untuk filter cetak yang dipilih.");
+      return;
+    }
+
+    const columns = config.fields
+      .filter((field) => field.type !== "child")
+      .map((field) => ({
+        key: field.key || field.name,
+        label: field.label || field.key || field.name,
+      }))
+      .filter(({ key }) =>
+        filteredRows.some((row) => row[key] != null && row[key] !== ""),
+      );
+    if (recordType === "balita") {
+      columns.push({ key: "__nutritionStatus", label: "Status Gizi" });
+    }
+
+    const tableRows = filteredRows
+      .map((row, index) => {
+        const cells = columns
+          .map(({ key }) => {
+            const value =
+              key === "__nutritionStatus"
+                ? getChildNutritionStatus(row, recordsRef.current)
+                : row[key];
+            return `<td>${escapeHtml(value || "-")}</td>`;
+          })
+          .join("");
+        return `<tr><td>${index + 1}</td>${cells}</tr>`;
+      })
+      .join("");
+    const headings = columns.map(({ label }) => `<th>${escapeHtml(label)}</th>`).join("");
+    const filterLabel =
+      recordType === "balita" && balitaStatusFilter !== "semua"
+        ? ` · ${balitaStatusFilter}`
+        : "";
+    const html = `<!doctype html><html><head><meta charset="utf-8"><style>
+      body{font-family:Arial,sans-serif;color:#203d27;padding:20px}
+      h1{font-size:20px;margin-bottom:4px}p{font-size:12px;color:#526156}
+      table{border-collapse:collapse;width:100%;font-size:10px;margin-top:16px}
+      th,td{border:1px solid #cbd6cc;padding:6px;text-align:left;vertical-align:top}
+      th{background:#e8f2e9}tr:nth-child(even){background:#f7faf7}
+      </style></head><body>
+      <h1>Laporan ${escapeHtml(config.label)}</h1>
+      <p>Posyandu Nusa Indah · Dicetak ${escapeHtml(new Date().toLocaleDateString("id-ID"))}${escapeHtml(filterLabel)} · ${filteredRows.length} data</p>
+      <table><thead><tr><th>No.</th>${headings}</tr></thead><tbody>${tableRows}</tbody></table>
+      <p>Dokumen ini berisi data kesehatan pribadi. Simpan dan bagikan dengan hati-hati.</p>
+      </body></html>`;
+
+    setPdfLoading(true);
+    try {
+      const file = await Print.printToFileAsync({ html });
+      if (!(await Sharing.isAvailableAsync())) {
+        throw new Error("Fitur berbagi file tidak tersedia pada perangkat ini.");
+      }
+      await Sharing.shareAsync(file.uri, {
+        mimeType: "application/pdf",
+        dialogTitle: "Simpan atau cetak PDF PosBunda",
+        UTI: "com.adobe.pdf",
+      });
+    } catch (error) {
+      console.error("Gagal membuat PDF data PosBunda", error);
+      Alert.alert("Gagal membuat PDF", error?.message || "Coba lagi beberapa saat.");
+    } finally {
+      setPdfLoading(false);
+    }
+  };
+
   const renderDashboard = () => {
+    const parents = new Set(
+      records.balita
+        .map(
+          (child) =>
+            child.nama_orang_tua ||
+            child.namaOrangTua ||
+            child.nama_ibu ||
+            child.namaIbu,
+        )
+        .filter((name) => typeof name === "string" && name.trim())
+        .map((name) => name.trim().toLowerCase()),
+    );
+    const nutritionCounts = {
+      normal: 0,
+      risiko: 0,
+      stunting: 0,
+    };
+    records.balita.forEach((child) => {
+      const status = getChildNutritionStatus(child, records);
+      if (Object.prototype.hasOwnProperty.call(nutritionCounts, status)) {
+        nutritionCounts[status] += 1;
+      }
+    });
     const metrics = [
       {
         label: "Total Balita",
         value: records.balita.length,
         icon: "◉",
         color: COLORS.cardGreen,
+      },
+      {
+        label: "Data Orang Tua",
+        value: parents.size,
+        icon: "♧",
+        color: COLORS.cardPurple,
       },
       {
         label: "Data Ibu",
@@ -1703,6 +2002,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
             Ringkasan berikut berasal dari data yang tersimpan di perangkat.
           </Text>
         </View>
+        {syncError ? <Text style={styles.errorText}>{syncError}</Text> : null}
 
         <View style={styles.dashboardMetrics}>
           {metrics.map((metric) => (
@@ -1714,6 +2014,30 @@ function PosBundaApp({ darkMode, setDarkMode }) {
               <Text style={styles.dashboardMetricValue}>{metric.value}</Text>
               <Text style={styles.dashboardMetricLabel}>{metric.label}</Text>
             </View>
+          ))}
+        </View>
+
+        <SectionTitle title="Kategori Status Gizi Balita" />
+        <View style={styles.dashboardMetrics}>
+          {[
+            { key: "normal", label: "Normal", color: COLORS.cardGreen },
+            { key: "risiko", label: "Risiko", color: COLORS.cardOrange },
+            { key: "stunting", label: "Stunting", color: COLORS.cardPink },
+          ].map((item) => (
+            <Pressable
+              key={item.key}
+              onPress={() => {
+                setRecordType("balita");
+                setBalitaStatusFilter(item.key);
+                setTab("records");
+              }}
+              style={[styles.dashboardMetric, { backgroundColor: item.color }]}
+            >
+              <Text style={styles.dashboardMetricValue}>
+                {nutritionCounts[item.key]}
+              </Text>
+              <Text style={styles.dashboardMetricLabel}>{item.label}</Text>
+            </Pressable>
           ))}
         </View>
 
@@ -1850,13 +2174,27 @@ function PosBundaApp({ darkMode, setDarkMode }) {
         </View>
       )}
       <SectionTitle title="Mitra Program" />
-      <View style={styles.partnerLogoCard}>
-        <Image
-          accessibilityLabel="Logo program Mahasiswa Berdampak"
-          source={require("./assets/logo-mhs-brdmpa.jpeg")}
-          resizeMode="contain"
-          style={styles.partnerLogo}
-        />
+      <View
+        accessibilityLabel="Logo mitra program bergerak dari kanan ke kiri"
+        style={styles.partnerLogoCard}
+      >
+        <Animated.View
+          style={[
+            styles.partnerLogoTrack,
+            { transform: [{ translateX: partnerMarqueeX }] },
+          ]}
+        >
+          <Animated.Image
+            source={require("./assets/logo-mhs-brdmpa.jpeg")}
+            resizeMode="contain"
+            style={styles.partnerLogo}
+          />
+          <Animated.Image
+            source={require("./assets/logo-mhs-brdmpa.jpeg")}
+            resizeMode="contain"
+            style={styles.partnerLogo}
+          />
+        </Animated.View>
       </View>
       {loadError ? <Text style={styles.errorText}>{loadError}</Text> : null}
     </>
@@ -2049,10 +2387,9 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     const groups = [...new Set(HEALTH_RESOURCES.map((item) => item.group))];
     return (
       <>
-        <Text style={styles.pageTitle}>Data Kesehatan</Text>
+        <Text style={styles.pageTitle}>CRUD Data</Text>
         <Text style={styles.pageSubtitle}>
-          Pilih kategori untuk melihat atau mengelola data. Data tersimpan di
-          perangkat saat offline dan menunggu sinkronisasi.
+          Pilih kategori data kesehatan yang akan dikelola.
         </Text>
         {groups.map((group) => (
           <View key={group}>
@@ -2091,34 +2428,38 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       label: HEALTH_RESOURCES.find((item) => item.key === recordType)?.label || recordType,
       fields: [],
     };
-    const visibleRecords = records[recordType] || [];
+    const allRecords = records[recordType] || [];
+    const visibleRecords =
+      recordType === "balita" && balitaStatusFilter !== "semua"
+        ? allRecords.filter(
+            (row) =>
+              getChildNutritionStatus(row, records) === balitaStatusFilter,
+          )
+        : allRecords;
     const schemaMessage =
       schemaErrors[recordType] ||
       (config.fields.length === 0
         ? online
-          ? "Metadata formulir belum dimuat. Pastikan API menyediakan GET /api/{resource}/schema."
-          : "Metadata formulir belum tersimpan di perangkat. Sambungkan internet untuk memuatnya."
+          ? "Belum ada data contoh untuk membaca kolom formulir ini. Minta administrator menambahkan skema data di server."
+          : "Skema formulir belum tersimpan di perangkat. Sambungkan internet dan muat data server."
         : "");
     return (
       <>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setTab("adminMenu")}
+          style={styles.backToCategories}
+        >
+          <Text style={styles.linkText}>‹ Kembali ke kategori CRUD</Text>
+        </Pressable>
         <Text style={styles.pageTitle}>{config?.label || "Data Kesehatan"}</Text>
         <Text style={styles.pageSubtitle}>
-          Data dan perubahan disimpan di perangkat, lalu dikirim ke server saat online.
+          Data disimpan di perangkat dan disinkronkan saat tersambung.
         </Text>
         {schemaMessage ? (
           <View style={styles.resultError}>
             <Text style={styles.resultTitle}>Formulir belum tersedia</Text>
             <Text style={styles.cardDescription}>{schemaMessage}</Text>
-            <AppButton
-              title="Coba muat metadata lagi"
-              onPress={() =>
-                loadResourceSchema(recordType, true).catch((error) =>
-                  console.error(`Gagal memuat metadata ${recordType}`, error),
-                )
-              }
-              disabled={!online || !sessionVerified}
-              style={styles.formSubmit}
-            />
           </View>
         ) : null}
 
@@ -2219,14 +2560,54 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           ))}
         </ScrollView>
 
+        {recordType === "balita" ? (
+          <View style={styles.statusFilterRow}>
+            {[
+              { key: "semua", label: "Semua" },
+              { key: "normal", label: "Normal" },
+              { key: "risiko", label: "Risiko" },
+              { key: "stunting", label: "Stunting" },
+            ].map((item) => (
+              <Pressable
+                key={item.key}
+                onPress={() => setBalitaStatusFilter(item.key)}
+                style={[
+                  styles.recordTypeChip,
+                  balitaStatusFilter === item.key && styles.recordTypeChipActive,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.recordTypeText,
+                    balitaStatusFilter === item.key && styles.recordTypeTextActive,
+                  ]}
+                >
+                  {item.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
         <View style={styles.recordsHeading}>
-          <Text style={styles.sectionTitle}>{config.label}</Text>
-          <AppButton
-            title="+ Tambah"
-            onPress={() => openRecordForm()}
-            disabled={syncing || config.fields.length === 0}
-            style={styles.addButton}
-          />
+          <Text style={styles.sectionTitle}>
+            {config.label} ({visibleRecords.length})
+          </Text>
+          <View style={styles.recordToolbar}>
+            <AppButton
+              title={pdfLoading ? "Membuat..." : "Cetak PDF"}
+              onPress={exportRecordsPdf}
+              disabled={syncing || pdfLoading || visibleRecords.length === 0}
+              style={[styles.addButton, styles.toolbarButton]}
+              secondary
+            />
+            <AppButton
+              title="+ Tambah"
+              onPress={() => openRecordForm()}
+              disabled={syncing || config.fields.length === 0}
+              style={[styles.addButton, styles.toolbarButton]}
+            />
+          </View>
         </View>
 
         {visibleRecords.length ? (
@@ -3169,12 +3550,14 @@ function createStyles(COLORS) {
     backgroundColor: "#111111",
     borderWidth: 1,
     borderColor: COLORS.border,
-    padding: 8,
+    height: 118,
     marginBottom: 16,
+    justifyContent: "center",
   },
+  partnerLogoTrack: { flexDirection: "row", alignItems: "center" },
   partnerLogo: {
-    width: "100%",
-    aspectRatio: 1280 / 180,
+    width: 720,
+    height: 101.25,
   },
   tabBar: {
     minHeight: 67,
@@ -3249,12 +3632,20 @@ function createStyles(COLORS) {
   recordTypeText: { color: COLORS.muted, fontSize: 12, fontWeight: "700" },
   recordTypeTextActive: { color: COLORS.buttonText },
   recordsHeading: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    alignItems: "stretch",
+    gap: 8,
     marginBottom: 12,
   },
   addButton: { minHeight: 38, paddingHorizontal: 13 },
+  recordToolbar: { flexDirection: "row", gap: 8 },
+  toolbarButton: { flex: 1 },
+  backToCategories: { alignSelf: "flex-start", paddingVertical: 4, marginBottom: 8 },
+  statusFilterRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 7,
+    marginBottom: 12,
+  },
   recordCard: {
     backgroundColor: COLORS.white,
     borderWidth: 1,
