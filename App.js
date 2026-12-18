@@ -145,6 +145,7 @@ const HEALTH_RESOURCES = [
 
 const STORAGE_KEY = "posbunda-mobile-offline-v1";
 const SESSION_STORAGE_KEY = "posbunda-mobile-session-v1";
+const SESSION_MAX_AGE_MS = 5 * 60 * 60 * 1000;
 const THEME_STORAGE_KEY = "posbunda-mobile-theme-v1";
 const DEFAULT_API_BASE_URL = "https://posbunda.desapedawang.id";
 
@@ -1586,6 +1587,20 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   }, [clearStoredSession, hydrated, sessionStorageReady]);
 
   useEffect(() => {
+    if (!hasSessionToken || !sessionTokenRef.current) return undefined;
+    const remaining =
+      getSessionExpiryTime(sessionExpiresAtRef.current) - Date.now();
+    if (!Number.isFinite(remaining) || remaining <= 0) {
+      clearStoredSession();
+      return undefined;
+    }
+    const timeout = setTimeout(() => {
+      clearStoredSession();
+    }, remaining);
+    return () => clearTimeout(timeout);
+  }, [clearStoredSession, hasSessionToken]);
+
+  useEffect(() => {
     if (!currentUser || !online || !sessionVerified) return;
     let active = true;
     const refreshAndSync = async () => {
@@ -1653,6 +1668,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
 
     setLoginLoading(true);
     setLoginError("");
+    const loginStartedAt = Date.now();
     try {
       const response = await getJson(apiUrl("/api/login"), {
         method: "POST",
@@ -1671,17 +1687,26 @@ function PosBundaApp({ darkMode, setDarkMode }) {
         throw new Error("Respons login tidak memuat data pengguna yang valid.");
       }
 
+      const serverExpiryTime = getSessionExpiryTime(result.expires_at);
+      const effectiveExpiryTime = Number.isFinite(serverExpiryTime)
+        ? Math.min(serverExpiryTime, loginStartedAt + SESSION_MAX_AGE_MS)
+        : Number.NaN;
+      const expiresAt = Number.isFinite(effectiveExpiryTime)
+        ? new Date(effectiveExpiryTime).toISOString()
+        : null;
       const hasValidToken =
         typeof result.token === "string" &&
         result.token &&
         typeof result.expires_at === "string" &&
-        !isSessionExpired(result.expires_at);
+        !isSessionExpired(result.expires_at) &&
+        typeof expiresAt === "string" &&
+        !isSessionExpired(expiresAt);
       if (hasValidToken) {
         await SecureStore.setItemAsync(
           SESSION_STORAGE_KEY,
           JSON.stringify({
             token: result.token,
-            expiresAt: result.expires_at,
+            expiresAt,
             user: {
               id: user.id,
               username: user.username,
@@ -1691,7 +1716,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           }),
         );
         sessionTokenRef.current = result.token;
-        sessionExpiresAtRef.current = result.expires_at;
+        sessionExpiresAtRef.current = expiresAt;
       } else {
         sessionTokenRef.current = null;
         sessionExpiresAtRef.current = null;
