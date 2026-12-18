@@ -1747,12 +1747,12 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           <Pressable onPress={() => setTab("kms")} style={styles.quickCard}>
             <Text style={styles.quickIcon}>♡</Text>
             <Text style={styles.quickTitle}>KMS Online</Text>
-            <Text style={styles.quickDetail}>Periksa informasi pertumbuhan anak</Text>
+            <Text style={styles.quickDetail}>Periksa informasi pertumbuhan anak dengan memasukan NIK</Text>
           </Pressable>
           <Pressable onPress={() => setTab("articles")} style={styles.quickCard}>
             <Text style={[styles.quickIcon, styles.quickIconGold]}>✦</Text>
             <Text style={styles.quickTitle}>Artikel & Berita</Text>
-            <Text style={styles.quickDetail}>Informasi kesehatan keluarga</Text>
+            <Text style={styles.quickDetail}>Informasi Artikel dan berita kesehatan</Text>
           </Pressable>
         </View>
 
@@ -1780,7 +1780,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
         <Text style={styles.eyebrow}>POSYANDU NUSA INDAH · DESA PEDAWANG</Text>
         <Text style={styles.heroTitle}>Cegah Stunting,{"\n"}Sehat tumbuh,{"\n"}bahagia bersama.</Text>
         <Text style={styles.heroSubtitle}>
-          Informasi layanan ibu dan anak dalam genggaman keluarga.
+          Informasi layanan Posbunda dalam genggaman Telepon Pintar.
         </Text>
         <AppButton
           title="Lihat jadwal Posyandu"
@@ -2597,6 +2597,15 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           edges={["bottom"]}
         >
           <View style={styles.tabBar}>
+            {!isAuthenticated ? (
+              <View style={styles.tabSwipeHint}>
+                <Text style={styles.tabSwipeArrow}>‹</Text>
+                <Text style={styles.tabSwipeHintText}>
+                  Geser ke kiri / kanan untuk menu lainnya
+                </Text>
+                <Text style={styles.tabSwipeArrow}>›</Text>
+              </View>
+            ) : null}
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -3150,6 +3159,24 @@ function createStyles(COLORS) {
     backgroundColor: COLORS.white,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
+  },
+  tabSwipeHint: {
+    height: 19,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 7,
+  },
+  tabSwipeHintText: {
+    color: COLORS.tabMuted,
+    fontSize: 9,
+    fontWeight: "600",
+  },
+  tabSwipeArrow: {
+    color: COLORS.green,
+    fontSize: 16,
+    fontWeight: "800",
+    lineHeight: 17,
   },
   tabBarContent: { flexDirection: "row", flexGrow: 1 },
   tabItem: {
