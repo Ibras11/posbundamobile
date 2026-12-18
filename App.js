@@ -27,6 +27,7 @@ import {
 } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import * as SecureStore from "expo-secure-store";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
@@ -118,7 +119,6 @@ const PUBLIC_TABS = [
   { key: "schedule", label: "Jadwal", icon: "▦" },
   { key: "kms", label: "KMS Warga", icon: "♡" },
   { key: "articles", label: "Artikel", icon: "▤" },
-  { key: "phone", label: "Telepon", icon: "☎" },
   { key: "contact", label: "Kontak", icon: "✆" },
 ];
 
@@ -131,7 +131,7 @@ const ADMIN_TABS = [
 
 const HEALTH_RESOURCES = [
   { key: "balita", label: "Data Balita", group: "Data Prasekolah" },
-  { key: "praremaja", label: "Data Praremaja", group: "Data Prasekolah" },
+  { key: "praremaja", label: "Data Praremaja", group: "Data Sekolah" },
   { key: "tk_paud", label: "Data TK/PAUD", group: "Data Prasekolah" },
   { key: "sekolah", label: "Data Sekolah", group: "Data Sekolah" },
   { key: "remaja", label: "Data Remaja", group: "Data Sekolah" },
@@ -187,6 +187,33 @@ const RECORD_TYPES = [
       { key: "tanggal_lahir", label: "Tanggal lahir (YYYY-MM-DD)", type: "date" },
       { key: "nama_orang_tua", label: "Nama orang tua" },
       { key: "sekolah", label: "Sekolah" },
+      { key: "alamat", label: "Alamat", multiline: true },
+    ],
+  },
+  {
+    key: "tk_paud",
+    label: "TK/PAUD",
+    fields: [
+      { key: "nama", label: "Nama lengkap", required: true },
+      { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 16 },
+      {
+        key: "jenis_kelamin",
+        label: "Jenis kelamin",
+        type: "select",
+        options: [
+          { label: "Laki-laki", value: "L" },
+          { label: "Perempuan", value: "P" },
+        ],
+      },
+      { key: "tanggal_lahir", label: "Tanggal lahir", type: "date" },
+      {
+        key: "jenjang",
+        label: "Jenjang",
+        type: "select",
+        required: true,
+        options: ["TK", "PAUD", "KB"],
+      },
+      { key: "nama_orang_tua", label: "Nama orang tua" },
       { key: "alamat", label: "Alamat", multiline: true },
     ],
   },
@@ -261,6 +288,7 @@ const RECORD_TYPES = [
 
 const EMPTY_RECORDS = {
   balita: [],
+  orang_tua: [],
   praremaja: [],
   tk_paud: [],
   sekolah: [],
@@ -288,7 +316,9 @@ function normalizeResourceSchema(resource, definition) {
       }
 
       const rawType = String(field.type || "text").toLowerCase();
-      const type =
+      const label = field.label || key.replace(/_/g, " ");
+      const descriptor = `${key} ${label}`.toLowerCase();
+      let type =
         /^(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|number)(\(|$)/.test(
           rawType,
         )
@@ -302,26 +332,85 @@ function normalizeResourceSchema(resource, definition) {
                 : field.relation === "balita"
                   ? "child"
                   : "text";
+      if (isBirthDateField({ key, label })) type = "date";
+      if (
+        /(^|[\s_])(usia|umur)(?=$|[\s_(])/i.test(descriptor) &&
+        !/(kehamilan|kandungan)/i.test(descriptor)
+      ) {
+        type = "age";
+      }
+
+      let options = Array.isArray(field.options || field.enumValues)
+        ? field.options || field.enumValues
+        : rawType === "boolean"
+          ? [
+              { label: "Ya", value: true },
+              { label: "Tidak", value: false },
+            ]
+          : [];
+      if (/jenjang|tingkat/.test(descriptor)) {
+        if (resource === "tk_paud") options = ["TK", "PAUD", "KB"];
+        else if (["praremaja", "remaja", "sekolah"].includes(resource)) {
+          options = ["SD", "SMP", "SMA"];
+        }
+        if (options.length) type = "select";
+      }
+      if (/jenis.?kelamin|gender/.test(descriptor)) {
+        type = "select";
+        options = [
+          { label: "Laki-laki", value: "L" },
+          { label: "Perempuan", value: "P" },
+        ];
+      }
+      if (/\btbc\b|tuberkulosis/i.test(descriptor)) {
+        type = "select";
+        options = ["Negatif", "Positif", "Suspek"];
+      }
+
+      const normalizedLabel =
+        /(^|[^a-z])lp([^a-z]|$)/i.test(`${key} ${label}`)
+          ? "Lingkar perut"
+          : /(^|[^a-z])(lla|lila)([^a-z]|$)/i.test(`${key} ${label}`)
+            ? "Lingkar lengan"
+            : label;
 
       return {
         ...field,
         key,
         name: key,
-        label: field.label || key.replace(/_/g, " "),
+        label: normalizedLabel,
         type,
         required: Boolean(field.required),
-        options: Array.isArray(field.options || field.enumValues)
-          ? field.options || field.enumValues
-          : rawType === "boolean"
-            ? [
-                { label: "Ya", value: true },
-                { label: "Tidak", value: false },
-              ]
-            : [],
+        options,
         multiline: type === "multiline" || Boolean(field.multiline),
       };
     })
-    .filter((field) => !["id", "created_at", "updated_at"].includes(field.key));
+    .filter((field) => {
+      const normalizedKey = field.key.toLowerCase().replace(/[^a-z0-9]/g, "");
+      const normalizedLabel = field.label
+        .toLowerCase()
+        .replace(/[^a-z0-9]/g, "");
+      if (
+        ["id", "createdat", "updatedat"].includes(normalizedKey) ||
+        [
+          "petugasid",
+          "idpetugas",
+          "dipindahkanke",
+          "dipindahke",
+          "dipindahkanpada",
+          "dipindahpada",
+        ].some(
+          (name) =>
+            normalizedKey.includes(name) || normalizedLabel.includes(name),
+        )
+      ) {
+        return false;
+      }
+      return !(
+        ["praremaja", "remaja"].includes(resource) &&
+        (normalizedKey === "tfu" || /\btfu\b/i.test(field.label))
+      );
+    });
 
   if (fields.length === 0) {
     throw new Error(`Metadata ${resource} tidak memiliki kolom yang dapat diisi.`);
@@ -332,6 +421,92 @@ function normalizeResourceSchema(resource, definition) {
     label: definition.label || resourceInfo?.label || resource,
     fields,
   };
+}
+
+function isBirthDateField(field) {
+  return /(?:tgl|tanggal|date)[\s_-]*lahir|lahir.*(?:tgl|tanggal|date)|date.?of.?birth/i.test(
+    `${field.key || ""} ${field.label || ""}`,
+  );
+}
+
+function isParentField(resource, field) {
+  return (
+    ["balita", "tk_paud"].includes(resource) &&
+    /orang[\s_-]*tua|nama[\s_-]*ibu/i.test(
+      `${field.key || ""} ${field.label || ""}`,
+    )
+  );
+}
+
+function getParentName(parent) {
+  return String(
+    parent.nama_orang_tua ||
+    parent.namaOrangTua ||
+    parent.nama_ortu ||
+    parent.nama_orangtua ||
+    parent.nama_ibu ||
+    parent.namaIbu ||
+    parent.nama_lengkap ||
+    parent.nama ||
+    parent.name ||
+    "",
+  );
+}
+
+function getParentReference(parent) {
+  return (
+    parent._serverId ||
+    parent.id_orang_tua ||
+    parent.orang_tua_id ||
+    parent.id ||
+    parent._localId
+  );
+}
+
+function getParentFieldValue(parent, field) {
+  const key = field.key || field.name || "";
+  return /(?:^id[_A-Z]|[_]id$|Id$)/i.test(key)
+    ? getParentReference(parent)
+    : getParentName(parent);
+}
+
+function findParentRecord(parents, field, value) {
+  const search = String(value || "").trim().toLowerCase();
+  if (!search) return null;
+  return parents.find(
+    (parent) =>
+      String(getParentFieldValue(parent, field) || "").toLowerCase() === search ||
+      String(getParentName(parent) || "").toLowerCase() === search ||
+      String(getParentReference(parent) || "") === search,
+  );
+}
+
+function getDateOnly(date) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function getDatePickerValue(value) {
+  if (!isValidDateOnly(String(value || ""))) return new Date();
+  const [year, month, day] = String(value).split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+function getAgeLabel(dateValue) {
+  if (!isValidDateOnly(String(dateValue || ""))) return "";
+  const [year, month, day] = String(dateValue).split("-").map(Number);
+  const today = new Date();
+  let months =
+    (today.getFullYear() - year) * 12 + today.getMonth() + 1 - month;
+  if (today.getDate() < day) months -= 1;
+  if (months < 0) return "";
+  const years = Math.floor(months / 12);
+  const remainingMonths = months % 12;
+  return years
+    ? `${years} tahun${remainingMonths ? ` ${remainingMonths} bulan` : ""}`
+    : `${months} bulan`;
 }
 
 function inferResourceSchema(resource, row) {
@@ -448,6 +623,7 @@ function makeServerPayload(
   const payload = {};
   for (const field of config.fields) {
     const key = field.key || field.name;
+    if (field.type === "age") continue;
     if (field.type === "child") {
       const child = getChildByReference(records, [
         record._balitaLocalId,
@@ -482,6 +658,7 @@ function makeServerPayload(
 function getChildNutritionStatus(child, records) {
   const childId = child._serverId || child.id;
   const growthRecords = (records.pertumbuhan || [])
+    .filter((entry) => entry._syncState !== "pending_delete")
     .filter((entry) => {
       const relatedId =
         entry.balitaId || entry.balita_id || entry.id_balita || entry.child_id;
@@ -507,13 +684,6 @@ function getChildNutritionStatus(child, records) {
           growthRecords[0].status_stunting,
         ]
       : []),
-    child.status_gizi,
-    child.statusGizi,
-    child.status,
-    child.status_gizi_balita,
-    child.klasifikasi_gizi,
-    child.kategori_gizi,
-    child.status_stunting,
   ]
     .filter((value) => value != null && String(value).trim())
     .map((value) => String(value).trim().toLowerCase());
@@ -814,6 +984,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState("home");
   const partnerMarqueeX = useRef(new Animated.Value(0)).current;
+  const startupPulse = useRef(new Animated.Value(0.35)).current;
   const [apiBase, setApiBase] = useState(DEFAULT_API_BASE_URL);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [urlDraft, setUrlDraft] = useState("");
@@ -833,10 +1004,16 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const [syncError, setSyncError] = useState("");
   const [storageError, setStorageError] = useState("");
   const [loginVisible, setLoginVisible] = useState(false);
+  const [loginRole, setLoginRole] = useState("admin");
+  const [loginReturnTab, setLoginReturnTab] = useState("home");
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
+  const [crudNik, setCrudNik] = useState("");
+  const [crudNikResults, setCrudNikResults] = useState(null);
+  const [crudNikError, setCrudNikError] = useState("");
+  const [crudNikLoading, setCrudNikLoading] = useState(false);
   const [recordType, setRecordType] = useState("balita");
   const [balitaStatusFilter, setBalitaStatusFilter] = useState("semua");
   const [pdfLoading, setPdfLoading] = useState(false);
@@ -844,6 +1021,11 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const [editingRecord, setEditingRecord] = useState(null);
   const [formValues, setFormValues] = useState({});
   const [formError, setFormError] = useState("");
+  const [parentLoading, setParentLoading] = useState(false);
+  const [parentLoadError, setParentLoadError] = useState("");
+  const [datePickerField, setDatePickerField] = useState(null);
+  const [childDropdownField, setChildDropdownField] = useState(null);
+  const [childSearch, setChildSearch] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [nik, setNik] = useState("");
@@ -856,6 +1038,12 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const sessionTokenRef = useRef(null);
   const sessionExpiresAtRef = useRef(null);
   const isAuthenticated = Boolean(currentUser && sessionVerified);
+
+  const openLogin = (returnTab = "home") => {
+    setLoginReturnTab(returnTab);
+    setLoginError("");
+    setLoginVisible(true);
+  };
 
   useEffect(() => {
     if (tab !== "home" || isAuthenticated) return undefined;
@@ -871,6 +1059,26 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     marquee.start();
     return () => marquee.stop();
   }, [isAuthenticated, partnerMarqueeX, tab]);
+
+  useEffect(() => {
+    if (hydrated && sessionStorageReady) return undefined;
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(startupPulse, {
+          toValue: 1,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+        Animated.timing(startupPulse, {
+          toValue: 0.35,
+          duration: 650,
+          useNativeDriver: true,
+        }),
+      ]),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [hydrated, sessionStorageReady, startupPulse]);
 
   const clearStoredSession = useCallback(async () => {
     sessionTokenRef.current = null;
@@ -1045,6 +1253,20 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     async (resource) => {
       const cachedSchema = resourceSchemas[resource];
       if (cachedSchema) return cachedSchema;
+      if (resource === "tk_paud") {
+        const row = (recordsRef.current[resource] || []).find(
+          (item) => item._syncState !== "pending_delete",
+        );
+        const inferredSchema = row ? inferResourceSchema(resource, row) : null;
+        if (inferredSchema) {
+          setResourceSchemas((current) => ({
+            ...current,
+            [resource]: inferredSchema,
+          }));
+          setSchemaErrors((current) => ({ ...current, [resource]: "" }));
+          return inferredSchema;
+        }
+      }
       const staticSchema = RECORD_TYPES.find((item) => item.key === resource);
       if (staticSchema) return staticSchema;
 
@@ -1236,11 +1458,19 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           const savedRecords = { ...EMPTY_RECORDS, ...(saved.records || {}) };
           recordsRef.current = savedRecords;
           setRecords(savedRecords);
-          setResourceSchemas(saved.resourceSchemas || {});
+          const savedSchemas = Object.fromEntries(
+            Object.entries(saved.resourceSchemas || {}).map(
+              ([resource, schema]) => [
+                resource,
+                normalizeResourceSchema(resource, schema),
+              ],
+            ),
+          );
+          setResourceSchemas(savedSchemas);
           const savedOutbox = Array.isArray(saved.outbox) ? saved.outbox : [];
           outboxRef.current = savedOutbox;
           setOutbox(savedOutbox);
-          setCurrentUser(saved.currentUser || null);
+          setCurrentUser((currentUser) => currentUser || saved.currentUser || null);
         }
       })
       .catch((error) => {
@@ -1306,6 +1536,13 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           ) {
             sessionTokenRef.current = session.token;
             sessionExpiresAtRef.current = session.expiresAt;
+            if (
+              session.user &&
+              typeof session.user === "object" &&
+              !Array.isArray(session.user)
+            ) {
+              setCurrentUser(session.user);
+            }
           } else {
             await SecureStore.deleteItemAsync(SESSION_STORAGE_KEY);
           }
@@ -1442,7 +1679,16 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       if (hasValidToken) {
         await SecureStore.setItemAsync(
           SESSION_STORAGE_KEY,
-          JSON.stringify({ token: result.token, expiresAt: result.expires_at }),
+          JSON.stringify({
+            token: result.token,
+            expiresAt: result.expires_at,
+            user: {
+              id: user.id,
+              username: user.username,
+              nama_lengkap: user.nama_lengkap,
+              role: user.role,
+            },
+          }),
         );
         sessionTokenRef.current = result.token;
         sessionExpiresAtRef.current = result.expires_at;
@@ -1456,7 +1702,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       setSessionVerified(true);
       setLoginPassword("");
       setLoginVisible(false);
-      setTab("home");
+      setTab(loginReturnTab);
     } catch (error) {
       setLoginError(getLoginFailureMessage(error));
     } finally {
@@ -1488,7 +1734,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       } catch (error) {
         if (error?.status === 401) {
           await clearStoredSession();
-          setLoginVisible(true);
+          openLogin("adminMenu");
           return;
         }
         console.error("Gagal mengakhiri sesi PosBunda", error);
@@ -1509,13 +1755,132 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     RECORD_TYPES.find((item) => item.key === resource) ||
     null;
 
+  const loadParentRecords = async () => {
+    if (!apiBase || !online || !sessionVerified) return;
+    setParentLoading(true);
+    setParentLoadError("");
+    let notFoundError = null;
+    try {
+      for (const path of ["/api/orang_tua", "/api/orang-tua"]) {
+        try {
+          const response = await getJson(apiUrl(path), {
+            headers: sessionTokenRef.current
+              ? { Authorization: `Bearer ${sessionTokenRef.current}` }
+              : {},
+          });
+          const rows = getResponseData(response);
+          if (!Array.isArray(rows)) {
+            throw new Error("Format data orang tua dari server tidak sesuai.");
+          }
+          replaceRecords((current) => ({
+            ...current,
+            orang_tua: decodeServerRows("orang_tua", rows, current),
+          }));
+          return;
+        } catch (error) {
+          if (error?.status === 404) {
+            notFoundError = error;
+            continue;
+          }
+          if (error?.status === 401) clearStoredSession();
+          throw error;
+        }
+      }
+      throw new Error(
+        notFoundError?.message ||
+          "Endpoint data orang tua tidak tersedia di server PosBunda.",
+      );
+    } finally {
+      setParentLoading(false);
+    }
+  };
+
   const selectHealthResource = (resource) => {
     setRecordType(resource);
     if (resource !== "balita") setBalitaStatusFilter("semua");
     setTab("records");
   };
 
-  const openRecordForm = (row = null) => {
+  const searchCrudNik = async () => {
+    const cleanNik = crudNik.replace(/\D/g, "");
+    if (!/^\d{16}$/.test(cleanNik)) {
+      setCrudNikError("Masukkan NIK yang terdiri dari 16 angka.");
+      setCrudNikResults(null);
+      return;
+    }
+
+    setCrudNikLoading(true);
+    setCrudNikError("");
+    const localMatches = HEALTH_RESOURCES.flatMap((resource) =>
+      (recordsRef.current[resource.key] || [])
+        .filter((row) =>
+          Object.entries(row).some(
+            ([key, value]) =>
+              /nik/i.test(key) &&
+              String(value || "").replace(/\D/g, "") === cleanNik,
+          ),
+        )
+        .map((row) => ({ resource, row })),
+    );
+
+    try {
+      let matches = localMatches;
+      if (online && apiBase && sessionVerified) {
+        const response = await getJson(
+          apiUrl(`/api/balita?nik=${encodeURIComponent(cleanNik)}`),
+          {
+            headers: sessionTokenRef.current
+              ? { Authorization: `Bearer ${sessionTokenRef.current}` }
+              : {},
+          },
+        );
+        const rows = getResponseData(response);
+        if (!Array.isArray(rows)) {
+          throw new Error("Format hasil pencarian NIK dari server tidak sesuai.");
+        }
+        const serverMatches = rows
+          .filter(
+            (row) =>
+              String(row.nik || row.NIK || "").replace(/\D/g, "") === cleanNik,
+          )
+          .map((row) => ({
+            resource: HEALTH_RESOURCES.find((item) => item.key === "balita"),
+            row: {
+              ...row,
+              _localId: row._localId || `balita-${row.id || cleanNik}`,
+              _serverId: row._serverId || row.id,
+            },
+          }));
+        const knownIds = new Set(
+          localMatches.map(({ row }) => String(row._serverId || row.id || row._localId)),
+        );
+        matches = [
+          ...localMatches,
+          ...serverMatches.filter(
+            ({ row }) =>
+              !knownIds.has(String(row._serverId || row.id || row._localId)),
+          ),
+        ];
+      } else if (!online) {
+        setCrudNikError(
+          "Mode offline: hasil hanya mencakup data yang sudah tersimpan di perangkat.",
+        );
+      }
+      setCrudNikResults(matches);
+    } catch (error) {
+      if (error?.status === 401) clearStoredSession();
+      setCrudNikResults(localMatches);
+      setCrudNikError(
+        `Pencarian server gagal: ${error?.message || "coba lagi nanti."}${
+          localMatches.length ? " Hasil lokal tetap ditampilkan." : ""
+        }`,
+      );
+    } finally {
+      setCrudNikLoading(false);
+    }
+  };
+
+  const openRecordForm = async (row = null) => {
     const config = getRecordConfig(recordType);
     if (!config) {
       setSchemaErrors((current) => ({
@@ -1545,10 +1910,40 @@ function PosBundaApp({ darkMode, setDarkMode }) {
               : String(value);
       }
     }
+    const birthDateField = config.fields.find(
+      (field) => field.type === "date" && isBirthDateField(field),
+    );
+    const age = birthDateField ? getAgeLabel(values[birthDateField.key]) : "";
+    config.fields
+      .filter((field) => field.type === "age")
+      .forEach((field) => {
+        values[field.key] = age;
+      });
+    const childField = config.fields.find((field) => field.type === "child");
+    const selectedChild = childField
+      ? getChildByReference(recordsRef.current, values[childField.key])
+      : null;
     setEditingRecord(row);
     setFormValues(values);
     setFormError("");
+    setDatePickerField(null);
+    setChildDropdownField(null);
+    setChildSearch(selectedChild?.nama || "");
+    setParentLoadError("");
     setFormVisible(true);
+    if (
+      config.fields.some((field) => isParentField(recordType, field)) &&
+      online &&
+      sessionVerified
+    ) {
+      try {
+        await loadParentRecords();
+      } catch (error) {
+        setParentLoadError(
+          error?.message || "Data orang tua tidak dapat dimuat dari server.",
+        );
+      }
+    }
   };
 
   const saveRecord = () => {
@@ -1563,6 +1958,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     }
     const missing = config.fields.find(
       (field) =>
+        field.type !== "age" &&
         field.required &&
         !String(formValues[field.key || field.name] ?? "").trim(),
     );
@@ -1575,7 +1971,25 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     for (const field of config.fields) {
       const key = field.key || field.name;
       const raw = String(formValues[key] ?? "").trim();
-      if (field.type === "child") {
+      if (field.type === "age") {
+        const birthDateField = config.fields.find(
+          (item) => item.type === "date" && isBirthDateField(item),
+        );
+        values[key] = birthDateField
+          ? getAgeLabel(formValues[birthDateField.key]) || null
+          : null;
+      } else if (isParentField(recordType, field)) {
+        const parent = findParentRecord(
+          recordsRef.current.orang_tua || [],
+          field,
+          raw,
+        );
+        if (raw && !parent) {
+          setFormError("Pilih orang tua dari daftar data orang tua.");
+          return;
+        }
+        values[key] = parent ? getParentFieldValue(parent, field) : null;
+      } else if (field.type === "child") {
         const child = getChildByReference(recordsRef.current, raw);
         if (!child) {
           setFormError("Pilih data balita yang tersedia di perangkat.");
@@ -1646,7 +2060,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       if (currentUser) {
         syncQueue();
       } else {
-        setLoginVisible(true);
+        openLogin("adminMenu");
       }
     }
   };
@@ -1719,7 +2133,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
             ];
           });
           if (online && currentUser) syncQueue();
-          else if (online && apiBase) setLoginVisible(true);
+          else if (online && apiBase) openLogin("adminMenu");
         },
       },
     ]);
@@ -1877,6 +2291,17 @@ function PosBundaApp({ darkMode, setDarkMode }) {
         key: field.key || field.name,
         label: field.label || field.key || field.name,
       }))
+      .filter(({ key, label }) => {
+        const normalizedKey = String(key).toLowerCase().replace(/[^a-z0-9]/g, "");
+        const normalizedLabel = String(label).toLowerCase().replace(/[^a-z0-9]/g, "");
+        const isDatabaseId =
+          normalizedKey === "id" ||
+          normalizedKey.startsWith("id") ||
+          normalizedKey.endsWith("id");
+        const isRowNumber = /^(no|nomor)(urut|baris|row)?$/.test(normalizedKey) ||
+          /^(no|nomor)(urut|baris|row)?$/.test(normalizedLabel);
+        return !isDatabaseId && !isRowNumber;
+      })
       .filter(({ key }) =>
         filteredRows.some((row) => row[key] != null && row[key] !== ""),
       );
@@ -2251,23 +2676,6 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     </>
   );
 
-  const renderPhone = () => (
-    <>
-      <Text style={styles.pageTitle}>Telepon Posyandu</Text>
-      <Text style={styles.pageSubtitle}>
-        Hubungi Posyandu Nusa Indah Desa Pedawang.
-      </Text>
-      <Pressable onPress={callPosBunda} style={styles.panel}>
-        <Text style={styles.sectionTitle}>Telepon / WhatsApp</Text>
-        <Text style={styles.cardDescription}>{POSBUNDA_PHONE}</Text>
-        <Text style={styles.linkText}>Ketuk untuk menelepon →</Text>
-      </Pressable>
-      <Text style={styles.privacyNote}>
-        Panggilan telepon mungkin menggunakan pulsa atau paket layanan operator.
-      </Text>
-    </>
-  );
-
   const renderSchedule = () => (
     <>
       <Text style={styles.pageTitle}>Jadwal Posyandu</Text>
@@ -2387,25 +2795,88 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     const groups = [...new Set(HEALTH_RESOURCES.map((item) => item.group))];
     return (
       <>
-        <Text style={styles.pageTitle}>CRUD Data</Text>
+        <View style={styles.crudWelcome}>
+          <Text style={styles.eyebrow}>RUANG PENGELOLAAN POSYANDU</Text>
+          <Text style={styles.pageTitle}>CRUD Data</Text>
+          <Text style={styles.crudWelcomeText}>
+            Kelola data kesehatan, cari warga dengan NIK, dan pantau sinkronisasi.
+          </Text>
+        </View>
+        <View style={styles.crudSearchCard}>
+          <Text style={styles.sectionTitle}>Telusuri NIK</Text>
+          <Text style={styles.cardDescription}>
+            Cari data warga pada perangkat atau server PosBunda.
+          </Text>
+          <TextInput
+            accessibilityLabel="Telusuri NIK"
+            value={crudNik}
+            onChangeText={(value) => {
+              setCrudNik(value.replace(/\D/g, "").slice(0, 16));
+              setCrudNikResults(null);
+              setCrudNikError("");
+            }}
+            placeholder="Masukkan 16 angka NIK"
+            placeholderTextColor={COLORS.placeholder}
+            keyboardType="number-pad"
+            maxLength={16}
+            style={styles.crudNikInput}
+          />
+          <AppButton
+            title={crudNikLoading ? "Mencari..." : "Telusuri NIK"}
+            onPress={searchCrudNik}
+            disabled={crudNikLoading}
+          />
+          {crudNikError ? (
+            <Text style={styles.crudSearchMessage}>{crudNikError}</Text>
+          ) : null}
+          {crudNikResults ? (
+            crudNikResults.length ? (
+              crudNikResults.map(({ resource, row }, index) => (
+                <Pressable
+                  key={`${resource.key}-${row._localId}-${index}`}
+                  accessibilityRole="button"
+                  onPress={() => selectHealthResource(resource.key)}
+                  style={styles.crudSearchResult}
+                >
+                  <View style={styles.crudSearchResultText}>
+                    <Text style={styles.cardTitle}>
+                      {row.nama || row.nama_lengkap || "Data warga"}
+                    </Text>
+                    <Text style={styles.cardMeta}>
+                      {resource.label} · NIK {row.nik || row.NIK || crudNik}
+                    </Text>
+                  </View>
+                  <Text style={styles.crudSearchArrow}>›</Text>
+                </Pressable>
+              ))
+            ) : (
+              <Text style={styles.crudSearchMessage}>
+                Data dengan NIK tersebut belum ditemukan.
+              </Text>
+            )
+          ) : null}
+        </View>
         <Text style={styles.pageSubtitle}>
-          Pilih kategori data kesehatan yang akan dikelola.
+          Pilih kategori pada menu pengelolaan data.
         </Text>
         {groups.map((group) => (
-          <View key={group}>
-            <SectionTitle title={group} />
-            <View style={styles.quickGrid}>
+          <View key={group} style={styles.crudMenuGroup}>
+            <Text style={styles.crudGroupTitle}>{group}</Text>
+            <View style={styles.crudMenuList}>
               {HEALTH_RESOURCES.filter((item) => item.group === group).map((item) => (
                 <Pressable
                   key={item.key}
                   onPress={() => selectHealthResource(item.key)}
-                  style={styles.quickCard}
+                  style={styles.crudMenuItem}
                 >
-                  <Text style={styles.quickIcon}>▣</Text>
-                  <Text style={styles.quickTitle}>{item.label}</Text>
-                  <Text style={styles.quickDetail}>
-                    {records[item.key]?.length || 0} data tersimpan di perangkat
-                  </Text>
+                  <Text style={styles.crudMenuIcon}>▣</Text>
+                  <View style={styles.crudMenuText}>
+                    <Text style={styles.crudMenuLabel}>{item.label}</Text>
+                    <Text style={styles.crudMenuCount}>
+                      {records[item.key]?.length || 0} data di perangkat
+                    </Text>
+                  </View>
+                  <Text style={styles.crudSearchArrow}>›</Text>
                 </Pressable>
               ))}
             </View>
@@ -2508,7 +2979,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
                       setSessionVerified(true);
                     } else {
                       await clearStoredSession();
-                      setLoginVisible(true);
+                      openLogin("adminMenu");
                     }
                     return;
                   }
@@ -2521,7 +2992,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
             ) : (
               <AppButton
                 title={online ? "Masuk untuk sinkron" : "Perlu internet untuk masuk"}
-                onPress={() => setLoginVisible(true)}
+                onPress={() => openLogin("adminMenu")}
                 disabled={!online || !apiBase}
                 style={styles.syncActionButton}
               />
@@ -2737,6 +3208,23 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       label: HEALTH_RESOURCES.find((item) => item.key === recordType)?.label || recordType,
       fields: [],
     };
+    const birthDateField = config.fields.find(
+      (field) => field.type === "date" && isBirthDateField(field),
+    );
+    const ageValue = birthDateField
+      ? getAgeLabel(formValues[birthDateField.key])
+      : "";
+    const handleDateChange = (event, selectedDate) => {
+      if (event?.type === "set" && selectedDate && datePickerField) {
+        setFormValues((current) => ({
+          ...current,
+          [datePickerField]: getDateOnly(selectedDate),
+        }));
+      }
+      if (Platform.OS !== "ios" || event?.type === "dismissed") {
+        setDatePickerField(null);
+      }
+    };
     return (
       <Modal
         visible={formVisible}
@@ -2774,12 +3262,140 @@ function PosBundaApp({ darkMode, setDarkMode }) {
                 </Text>
               </View>
             ) : null}
-            {config.fields.map((field) => (
+            {config.fields.map((field) => {
+              const value = String(formValues[field.key] ?? "");
+              const parentField = isParentField(recordType, field);
+              const selectedParent = parentField
+                ? findParentRecord(records.orang_tua || [], field, value)
+                : null;
+              const parentQuery = selectedParent
+                ? getParentName(selectedParent)
+                : value;
+              const matchingParents = parentField && parentQuery.trim()
+                ? (records.orang_tua || [])
+                    .filter((parent) =>
+                      getParentName(parent)
+                        .toLowerCase()
+                        .includes(parentQuery.trim().toLowerCase()),
+                    )
+                    .slice(0, 8)
+                : [];
+              const selectedChild =
+                field.type === "child"
+                  ? getChildByReference(records, value)
+                  : null;
+              const childQuery =
+                childDropdownField === field.key
+                  ? childSearch
+                  : selectedChild?.nama || "";
+              const matchingChildren =
+                field.type === "child" && childDropdownField === field.key
+                  ? (records.balita || [])
+                      .filter((child) => child._syncState !== "pending_delete")
+                      .filter((child) =>
+                        !childQuery.trim() ||
+                        String(child.nama || "")
+                          .toLowerCase()
+                          .includes(childQuery.trim().toLowerCase()),
+                      )
+                      .slice(0, 8)
+                  : [];
+              return (
               <View key={field.key} style={styles.formField}>
                 <Text style={styles.inputLabel}>
                   {field.label}{field.required ? " *" : ""}
                 </Text>
-                {field.type === "select" ? (
+                {field.type === "age" ? (
+                  <View style={styles.computedField}>
+                    <Text style={styles.computedFieldValue}>
+                      {ageValue || "Isi tanggal lahir untuk menghitung usia"}
+                    </Text>
+                  </View>
+                ) : parentField ? (
+                  <View>
+                    <TextInput
+                      accessibilityLabel={field.label}
+                      value={parentQuery}
+                      onChangeText={(text) => {
+                        setFormValues((current) => ({
+                          ...current,
+                          [field.key]: text,
+                        }));
+                        setFormError("");
+                      }}
+                      placeholder="Ketik nama orang tua"
+                      placeholderTextColor={COLORS.placeholder}
+                      autoCapitalize="words"
+                      style={styles.input}
+                    />
+                    {parentLoading ? (
+                      <Text style={styles.parentHelp}>Memuat data orang tua...</Text>
+                    ) : null}
+                    {parentLoadError ? (
+                      <Text style={styles.errorText}>{parentLoadError}</Text>
+                    ) : null}
+                    {!parentLoading &&
+                    online &&
+                    (!records.orang_tua?.length || parentLoadError) ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={async () => {
+                          try {
+                            await loadParentRecords();
+                          } catch (error) {
+                            setParentLoadError(
+                              error?.message ||
+                                "Data orang tua tidak dapat dimuat dari server.",
+                            );
+                          }
+                        }}
+                        style={styles.parentRetry}
+                      >
+                        <Text style={styles.linkText}>Muat ulang daftar orang tua</Text>
+                      </Pressable>
+                    ) : null}
+                    {matchingParents.length ? (
+                      <View style={styles.parentOptions}>
+                        {matchingParents.map((parent, index) => (
+                          <Pressable
+                            key={
+                              parent._localId ||
+                              parent.id_orang_tua ||
+                              parent.orang_tua_id ||
+                              parent.id ||
+                              `orang-tua-${index}`
+                            }
+                            onPress={() => {
+                              setFormValues((current) => ({
+                                ...current,
+                                [field.key]: getParentFieldValue(parent, field),
+                              }));
+                              setFormError("");
+                            }}
+                            style={styles.parentOption}
+                          >
+                            <Text style={styles.parentOptionName}>
+                              {getParentName(parent)}
+                            </Text>
+                            {parent.nik ? (
+                              <Text style={styles.parentOptionMeta}>
+                                NIK {parent.nik}
+                              </Text>
+                            ) : null}
+                          </Pressable>
+                        ))}
+                      </View>
+                    ) : parentQuery.trim() ? (
+                      <Text style={styles.parentHelp}>
+                        Tidak ada nama orang tua yang cocok.
+                      </Text>
+                    ) : !records.orang_tua?.length ? (
+                      <Text style={styles.parentHelp}>
+                        Data orang tua belum tersedia di perangkat.
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : field.type === "select" ? (
                   <View style={styles.choiceRow}>
                     {field.options.map((option) => {
                       const optionValue =
@@ -2812,48 +3428,111 @@ function PosBundaApp({ darkMode, setDarkMode }) {
                     })}
                   </View>
                 ) : field.type === "child" ? (
-                  <View style={styles.childOptions}>
-                    {(records.balita || [])
-                      .filter((child) => child._syncState !== "pending_delete")
-                      .map((child) => {
-                        const selected =
-                          String(formValues[field.key] ?? "") === child._localId;
-                        return (
+                  <View>
+                    <TextInput
+                      accessibilityLabel={field.label}
+                      value={childQuery}
+                      onFocus={() => {
+                        setChildDropdownField(field.key);
+                        setChildSearch(selectedChild?.nama || "");
+                      }}
+                      onChangeText={(text) => {
+                        setChildDropdownField(field.key);
+                        setChildSearch(text);
+                        setFormValues((current) => ({
+                          ...current,
+                          [field.key]: "",
+                        }));
+                        setFormError("");
+                      }}
+                      placeholder="Cari nama balita"
+                      placeholderTextColor={COLORS.placeholder}
+                      autoCapitalize="words"
+                      style={styles.input}
+                    />
+                    {childDropdownField === field.key ? (
+                      <View style={styles.parentOptions}>
+                        {matchingChildren.map((child, index) => (
                           <Pressable
-                            key={child._localId}
-                            onPress={() =>
+                            key={child._localId || child.id || `balita-${index}`}
+                            onPress={() => {
                               setFormValues((current) => ({
                                 ...current,
                                 [field.key]: child._localId,
-                              }))
-                            }
-                            style={[
-                              styles.childOption,
-                              selected && styles.choiceChipSelected,
-                            ]}
+                              }));
+                              setChildSearch(child.nama || "");
+                              setChildDropdownField(null);
+                            }}
+                            style={styles.parentOption}
                           >
-                            <Text
-                              style={[
-                                styles.choiceText,
-                                selected && styles.choiceTextSelected,
-                              ]}
-                            >
+                            <Text style={styles.parentOptionName}>
                               {child.nama || "Tanpa nama"}
-                              {child._syncState === "synced" ? "" : " · lokal"}
                             </Text>
+                            {child._syncState !== "synced" ? (
+                              <Text style={styles.parentOptionMeta}>
+                                Tersimpan lokal
+                              </Text>
+                            ) : null}
                           </Pressable>
-                        );
-                      })}
-                    {records.balita.length === 0 ? (
-                      <Text style={styles.cardMeta}>
-                        Tambahkan data balita terlebih dahulu, lalu pilih di sini.
+                        ))}
+                        {matchingChildren.length === 0 ? (
+                          <Text style={styles.parentHelp}>
+                            {records.balita?.length
+                              ? "Nama balita tidak ditemukan."
+                              : "Tambahkan data balita terlebih dahulu."}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ) : null}
+                  </View>
+                ) : field.type === "date" ? (
+                  <View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Pilih ${field.label}`}
+                      onPress={() => setDatePickerField(field.key)}
+                      style={styles.dateInput}
+                    >
+                      <Text
+                        style={[
+                          styles.dateInputText,
+                          !value && styles.dateInputPlaceholder,
+                        ]}
+                      >
+                        {value ? formatDate(value) : "Pilih tanggal"}
+                      </Text>
+                      <Text style={styles.dateInputIcon}>▦</Text>
+                    </Pressable>
+                    {datePickerField === field.key ? (
+                      <View style={styles.datePickerPanel}>
+                        <DateTimePicker
+                          value={getDatePickerValue(value)}
+                          mode="date"
+                          display={Platform.OS === "ios" ? "spinner" : "default"}
+                          onChange={handleDateChange}
+                        />
+                        {Platform.OS === "ios" ? (
+                          <AppButton
+                            title="Selesai"
+                            secondary
+                            onPress={() => setDatePickerField(null)}
+                            style={styles.datePickerDone}
+                          />
+                        ) : null}
+                      </View>
+                    ) : null}
+                    {isBirthDateField(field) && !config.fields.some(
+                      (item) => item.type === "age",
+                    ) ? (
+                      <Text style={styles.parentHelp}>
+                        Usia: {ageValue || "akan dihitung setelah tanggal lahir dipilih"}
                       </Text>
                     ) : null}
                   </View>
                 ) : (
                   <TextInput
                     accessibilityLabel={field.label}
-                    value={String(formValues[field.key] ?? "")}
+                    value={value}
                     onChangeText={(value) =>
                       setFormValues((current) => ({
                         ...current,
@@ -2861,11 +3540,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
                           field.maxLength ? value.slice(0, field.maxLength) : value,
                       }))
                     }
-                    placeholder={
-                      field.type === "date"
-                        ? "YYYY-MM-DD"
-                        : `Masukkan ${field.label.toLowerCase()}`
-                    }
+                    placeholder={`Masukkan ${field.label.toLowerCase()}`}
                     placeholderTextColor={COLORS.placeholder}
                     keyboardType={
                       field.type === "number"
@@ -2882,7 +3557,13 @@ function PosBundaApp({ darkMode, setDarkMode }) {
                   />
                 )}
               </View>
-            ))}
+              );
+            })}
+            {parentLoadError && !config.fields.some((field) =>
+              isParentField(recordType, field),
+            ) ? (
+              <Text style={styles.errorText}>{parentLoadError}</Text>
+            ) : null}
             {formError ? <Text style={styles.errorText}>{formError}</Text> : null}
             <Text style={styles.localPrivacyNote}>
               {online && currentUser
@@ -2902,6 +3583,39 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     );
   };
 
+  if (!hydrated || !sessionStorageReady) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={["top"]}>
+        <StatusBar
+          barStyle={darkMode ? "light-content" : "dark-content"}
+          backgroundColor={COLORS.background}
+        />
+        <View style={styles.startupLoading}>
+          <View style={styles.startupLogoFrame}>
+            <Animated.Image
+              source={require("./assets/app-icon.png")}
+              resizeMode="contain"
+              style={styles.startupLogo}
+            />
+          </View>
+          <Text style={styles.startupBrand}>PosBunda</Text>
+          <Text style={styles.startupLoadingText}>
+            Menyiapkan data dan sesi Anda
+          </Text>
+          <Animated.View
+            style={[
+              styles.startupPulse,
+              {
+                opacity: startupPulse,
+                transform: [{ scale: startupPulse }],
+              },
+            ]}
+          />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
       <SafeAreaView style={styles.safeArea} edges={["top"]}>
         <StatusBar
@@ -2920,7 +3634,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={isAuthenticated ? "Keluar" : "Masuk"}
-            onPress={() => (isAuthenticated ? logout() : setLoginVisible(true))}
+            onPress={() => (isAuthenticated ? logout() : openLogin())}
             style={styles.headerLoginButton}
           >
             <Text style={styles.headerLoginText}>
@@ -2974,7 +3688,6 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       >
         {tab === "home" && (isAuthenticated ? renderDashboard() : renderHome())}
         {tab === "profile" && !isAuthenticated && renderProfile()}
-        {tab === "phone" && !isAuthenticated && renderPhone()}
         {tab === "contact" && !isAuthenticated && renderContact()}
         {tab === "schedule" && renderSchedule()}
         {tab === "adminMenu" && isAuthenticated && renderAdminMenu()}
@@ -3035,17 +3748,18 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
-          style={styles.modalBackdrop}
+          style={styles.loginModalBackdrop}
         >
           <ScrollView
-            style={styles.modalSheetScroll}
-            contentContainerStyle={styles.modalSheetScrollContent}
+            style={styles.loginModalScroll}
+            contentContainerStyle={styles.loginModalScrollContent}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
           >
             <View
               style={[
                 styles.settingsSheet,
+                styles.loginSheet,
                 { paddingBottom: Math.max(28, insets.bottom + 16) },
               ]}
             >
@@ -3059,10 +3773,53 @@ function PosBundaApp({ darkMode, setDarkMode }) {
               >
                 <Text style={styles.linkText}>Tutup</Text>
               </Pressable>
-              <Text style={styles.pageTitle}>Masuk PosBunda</Text>
-              <Text style={styles.pageSubtitle}>
-                Masuk diperlukan untuk mengirim perubahan dan memuat data dari server.
+              <Text style={styles.pageTitle}>
+                Masuk {loginRole === "admin" ? "Admin" : "Petugas"}
               </Text>
+              <Text style={styles.pageSubtitle}>
+                Pilih jenis akun untuk melanjutkan ke layanan PosBunda.
+              </Text>
+              <View style={styles.loginRoleChoices}>
+                {[
+                  {
+                    key: "admin",
+                    title: "Admin",
+                    detail: "Kelola seluruh data dan layanan",
+                    icon: "▣",
+                  },
+                  {
+                    key: "petugas",
+                    title: "Petugas",
+                    detail: "Kelola pelayanan Posyandu",
+                    icon: "♡",
+                  },
+                ].map((role) => (
+                  <Pressable
+                    key={role.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: loginRole === role.key }}
+                    onPress={() => {
+                      setLoginRole(role.key);
+                      setLoginError("");
+                    }}
+                    style={[
+                      styles.loginRoleCard,
+                      loginRole === role.key && styles.loginRoleCardSelected,
+                    ]}
+                  >
+                    <Text style={styles.loginRoleIcon}>{role.icon}</Text>
+                    <Text
+                      style={[
+                        styles.loginRoleTitle,
+                        loginRole === role.key && styles.loginRoleTitleSelected,
+                      ]}
+                    >
+                      {role.title}
+                    </Text>
+                    <Text style={styles.loginRoleDetail}>{role.detail}</Text>
+                  </Pressable>
+                ))}
+              </View>
               {!online || !apiBase || loginError ? (
                 <Text style={styles.errorText}>
                   {!online
@@ -3100,7 +3857,11 @@ function PosBundaApp({ darkMode, setDarkMode }) {
                 style={styles.input}
               />
               <AppButton
-                title={loginLoading ? "Memeriksa..." : "Masuk dan sinkronkan"}
+                title={
+                  loginLoading
+                    ? "Memeriksa..."
+                    : `Masuk sebagai ${loginRole === "admin" ? "Admin" : "Petugas"}`
+                }
                 onPress={submitLogin}
                 disabled={loginLoading || !online}
                 style={styles.loginSubmit}
@@ -3273,6 +4034,49 @@ function createStyles(COLORS) {
     paddingBottom: 8,
   },
   loadingText: { color: COLORS.muted, fontSize: 12 },
+  startupLoading: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+    backgroundColor: COLORS.background,
+  },
+  startupLogoFrame: {
+    width: 132,
+    height: 132,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 38,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    shadowColor: "#000000",
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 4,
+  },
+  startupLogo: { width: 118, height: 118, borderRadius: 30 },
+  startupBrand: {
+    color: COLORS.green,
+    fontSize: 25,
+    fontWeight: "800",
+    letterSpacing: -0.5,
+    marginTop: 19,
+  },
+  startupLoadingText: {
+    color: COLORS.muted,
+    fontSize: 12,
+    fontWeight: "600",
+    marginTop: 5,
+  },
+  startupPulse: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: COLORS.gold,
+    marginTop: 18,
+  },
   scroll: { flex: 1 },
   content: { paddingHorizontal: 20, paddingTop: 9, paddingBottom: 30 },
   hero: {
@@ -3443,6 +4247,73 @@ function createStyles(COLORS) {
   quickIconGold: { color: COLORS.gold },
   quickTitle: { color: COLORS.ink, fontSize: 14, fontWeight: "800", marginTop: 10 },
   quickDetail: { color: COLORS.muted, fontSize: 11, lineHeight: 16, marginTop: 4 },
+  crudWelcome: {
+    borderRadius: 19,
+    padding: 18,
+    backgroundColor: COLORS.greenLight,
+    marginBottom: 15,
+  },
+  crudWelcomeText: { color: COLORS.muted, fontSize: 12, lineHeight: 18, marginTop: 7 },
+  crudSearchCard: {
+    borderRadius: 18,
+    padding: 16,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 19,
+  },
+  crudNikInput: {
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 13,
+    color: COLORS.ink,
+    fontSize: 14,
+    backgroundColor: COLORS.inputBackground,
+    marginTop: 13,
+    marginBottom: 10,
+  },
+  crudSearchMessage: { color: COLORS.muted, fontSize: 11, lineHeight: 16, marginTop: 10 },
+  crudSearchResult: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingVertical: 11,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    marginTop: 11,
+  },
+  crudSearchResultText: { flex: 1 },
+  crudSearchArrow: { color: COLORS.green, fontSize: 22, fontWeight: "700", paddingLeft: 10 },
+  crudMenuGroup: { marginBottom: 18 },
+  crudGroupTitle: {
+    color: COLORS.muted,
+    fontSize: 11,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    marginBottom: 8,
+    textTransform: "uppercase",
+  },
+  crudMenuList: {
+    overflow: "hidden",
+    borderRadius: 16,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  crudMenuItem: {
+    minHeight: 62,
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  crudMenuIcon: { color: COLORS.green, fontSize: 18, fontWeight: "700", marginRight: 12 },
+  crudMenuText: { flex: 1 },
+  crudMenuLabel: { color: COLORS.ink, fontSize: 13, fontWeight: "700" },
+  crudMenuCount: { color: COLORS.muted, fontSize: 10, marginTop: 3 },
   panel: {
     borderRadius: 17,
     padding: 17,
@@ -3703,6 +4574,58 @@ function createStyles(COLORS) {
   },
   offlineHintText: { color: COLORS.amber, fontSize: 12, fontWeight: "700" },
   formField: { marginBottom: 15 },
+  computedField: {
+    minHeight: 48,
+    justifyContent: "center",
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 14,
+    backgroundColor: COLORS.greenLight,
+  },
+  computedFieldValue: { color: COLORS.green, fontSize: 13, fontWeight: "700" },
+  dateInput: {
+    minHeight: 49,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: 13,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    paddingHorizontal: 14,
+    backgroundColor: COLORS.inputBackground,
+  },
+  dateInputText: { color: COLORS.ink, fontSize: 14 },
+  dateInputPlaceholder: { color: COLORS.placeholder },
+  dateInputIcon: { color: COLORS.green, fontSize: 18 },
+  datePickerPanel: {
+    alignItems: "center",
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    padding: 10,
+    marginBottom: 15,
+  },
+  datePickerDone: { alignSelf: "stretch", marginTop: 6 },
+  parentHelp: { color: COLORS.muted, fontSize: 11, lineHeight: 16, marginTop: 7 },
+  parentRetry: { alignSelf: "flex-start", paddingVertical: 6 },
+  parentOptions: {
+    overflow: "hidden",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    marginTop: 6,
+  },
+  parentOption: {
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.border,
+  },
+  parentOptionName: { color: COLORS.ink, fontSize: 13, fontWeight: "700" },
+  parentOptionMeta: { color: COLORS.muted, fontSize: 10, marginTop: 3 },
   choiceRow: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginBottom: 12 },
   choiceChip: {
     borderRadius: 12,
@@ -3728,6 +4651,44 @@ function createStyles(COLORS) {
   formSubmit: { marginTop: 8 },
   passwordLabel: { marginTop: 14 },
   loginSubmit: { marginTop: 17 },
+  loginRoleChoices: { flexDirection: "row", gap: 10, marginBottom: 17 },
+  loginRoleCard: {
+    flex: 1,
+    minHeight: 116,
+    borderRadius: 15,
+    padding: 13,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  loginRoleCardSelected: {
+    backgroundColor: COLORS.greenLight,
+    borderColor: COLORS.green,
+  },
+  loginRoleIcon: { color: COLORS.green, fontSize: 20, fontWeight: "700" },
+  loginRoleTitle: { color: COLORS.ink, fontSize: 14, fontWeight: "800", marginTop: 8 },
+  loginRoleTitleSelected: { color: COLORS.green },
+  loginRoleDetail: { color: COLORS.muted, fontSize: 10, lineHeight: 14, marginTop: 4 },
+  loginModalBackdrop: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    backgroundColor: "rgba(16,35,18,0.48)",
+  },
+  loginModalScroll: { flex: 1, width: "100%" },
+  loginModalScrollContent: {
+    flexGrow: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    paddingVertical: 24,
+  },
+  loginSheet: {
+    width: "92%",
+    maxWidth: 440,
+    borderRadius: 25,
+    borderBottomLeftRadius: 25,
+    borderBottomRightRadius: 25,
+  },
   modalBackdrop: { flex: 1, justifyContent: "flex-end", backgroundColor: "rgba(16,35,18,0.38)" },
   settingsSheet: {
     paddingHorizontal: 22,
