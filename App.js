@@ -11,6 +11,7 @@ import {
   ActivityIndicator,
   AppState,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -1848,6 +1849,15 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           </Text>
         </View>
       )}
+      <SectionTitle title="Mitra Program" />
+      <View style={styles.partnerLogoCard}>
+        <Image
+          accessibilityLabel="Logo program Mahasiswa Berdampak"
+          source={require("./assets/logo-mhs-brdmpa.jpeg")}
+          resizeMode="contain"
+          style={styles.partnerLogo}
+        />
+      </View>
       {loadError ? <Text style={styles.errorText}>{loadError}</Text> : null}
     </>
   );
@@ -3153,6 +3163,19 @@ function createStyles(COLORS) {
   articleIconText: { color: COLORS.articleIcon, fontSize: 21 },
   articleContent: { flex: 1 },
   articleCategory: { color: COLORS.green, fontSize: 9, fontWeight: "800", letterSpacing: 0.8, marginBottom: 6 },
+  partnerLogoCard: {
+    overflow: "hidden",
+    borderRadius: 16,
+    backgroundColor: "#111111",
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    padding: 8,
+    marginBottom: 16,
+  },
+  partnerLogo: {
+    width: "100%",
+    aspectRatio: 1280 / 180,
+  },
   tabBar: {
     minHeight: 67,
     paddingBottom: Platform.OS === "ios" ? 4 : 0,
