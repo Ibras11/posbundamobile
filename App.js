@@ -12,6 +12,7 @@ import {
   AppState,
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -114,8 +115,11 @@ const PUBLIC_TABS = [
   { key: "schedule", label: "Jadwal", icon: "▦" },
   { key: "kms", label: "KMS Warga", icon: "♡" },
   { key: "articles", label: "Artikel", icon: "▤" },
+  { key: "phone", label: "Telepon", icon: "☎" },
   { key: "contact", label: "Kontak", icon: "✆" },
 ];
+
+const POSBUNDA_PHONE = "0812-0000-0000";
 
 const ADMIN_TABS = [
   { key: "home", label: "Dashboard", icon: "⌂" },
@@ -451,8 +455,22 @@ async function getJson(url, options = {}) {
   });
   let payload;
   try {
-    payload = response.status === 204 ? {} : await response.json();
-  } catch {
+    const body = response.status === 204 ? "" : await response.text();
+    if (!body.trim()) {
+      payload = {};
+    } else {
+      try {
+        payload = JSON.parse(body.replace(/^\uFEFF/, ""));
+      } catch {
+        const error = new Error(
+          `Server mengirim respons non-JSON (HTTP ${response.status}). Periksa endpoint API.`,
+        );
+        error.status = response.status;
+        throw error;
+      }
+    }
+  } catch (error) {
+    if (error?.status) throw error;
     throw new Error("Respons server tidak dapat dibaca.");
   }
   if (!response.ok) {
@@ -460,6 +478,7 @@ async function getJson(url, options = {}) {
       payload?.error || payload?.message || `Permintaan gagal (${response.status}).`,
     );
     error.status = response.status;
+    error.payload = payload;
     throw error;
   }
   return payload;
@@ -467,11 +486,48 @@ async function getJson(url, options = {}) {
 
 function getResponseData(payload) {
   if (payload?.success === false) {
-    throw new Error(payload.message || "Permintaan ditolak server.");
+    const error = new Error(payload.message || "Permintaan ditolak server.");
+    error.payload = payload;
+    throw error;
   }
   return payload && Object.prototype.hasOwnProperty.call(payload, "data")
     ? payload.data
     : payload;
+}
+
+function getLoginFailureMessage(error) {
+  const payload = error?.payload || {};
+  const code = String(payload.code || payload.error_code || "").toUpperCase();
+  const invalidFields = Array.isArray(payload.invalid_fields)
+    ? payload.invalid_fields.map((field) => String(field).toLowerCase())
+    : [];
+  const usernameWrong =
+    payload.username_valid === false ||
+    payload.valid_username === false ||
+    invalidFields.includes("username") ||
+    ["USERNAME_INVALID", "INVALID_USERNAME", "USERNAME_NOT_FOUND"].includes(code);
+  const passwordWrong =
+    payload.password_valid === false ||
+    payload.valid_password === false ||
+    invalidFields.includes("password") ||
+    ["PASSWORD_INVALID", "INVALID_PASSWORD"].includes(code);
+
+  if (usernameWrong && passwordWrong) return "username dan password salah";
+  if (usernameWrong) return "username salah";
+  if (passwordWrong) return "password salah";
+  if (error?.status === 401 || code === "INVALID_CREDENTIALS") {
+    return "username dan password salah";
+  }
+  if (
+    error?.status >= 500 ||
+    error instanceof TypeError ||
+    /network request failed|failed to fetch|network error|timed out|timeout/i.test(
+      error?.message || "",
+    )
+  ) {
+    return "koneksi tidak terhubung ke server pastikan internet berjalan cepat";
+  }
+  return error?.message || "Gagal masuk. Periksa koneksi dan data login.";
 }
 
 function getSessionExpiryTime(value) {
@@ -654,6 +710,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const [loginVisible, setLoginVisible] = useState(false);
   const [loginUsername, setLoginUsername] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState("");
   const [loginLoading, setLoginLoading] = useState(false);
   const [recordType, setRecordType] = useState("balita");
   const [formVisible, setFormVisible] = useState(false);
@@ -1157,18 +1214,27 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   }, [clearStoredSession]);
 
   const submitLogin = async () => {
-    if (!apiBase || !online) {
-      Alert.alert("Belum terhubung", "Masuk memerlukan koneksi internet dan alamat server.");
+    if (!online) {
+      setLoginError(
+        "tidak ada internet, nyalakan internet data atau wifi internet yang tersedia",
+      );
+      return;
+    }
+    if (!apiBase) {
+      setLoginError(
+        "koneksi tidak terhubung ke server pastikan internet berjalan cepat",
+      );
       return;
     }
     if (!loginUsername.trim() || !loginPassword) {
-      Alert.alert("Data login belum lengkap", "Masukkan username dan password.");
+      setLoginError("Masukkan username dan password.");
       return;
     }
 
     setLoginLoading(true);
+    setLoginError("");
     try {
-      const result = await getJson(apiUrl("/api/auth/login"), {
+      const response = await getJson(apiUrl("/api/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1176,38 +1242,47 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           password: loginPassword,
         }),
       });
-      if (result?.success !== true) {
-        throw new Error(result?.message || "Login ditolak server.");
+      const result = getResponseData(response);
+      if (result?.success === false) {
+        throw new Error(result?.message || result?.error || "Login ditolak server.");
       }
-      if (
-        typeof result.token !== "string" ||
-        !result.token ||
-        typeof result.expires_at !== "string" ||
-        isSessionExpired(result.expires_at)
-      ) {
-        throw new Error("Respons login tidak berisi token atau waktu kedaluwarsa yang valid.");
+      const user = result?.user || (result?.id ? result : null);
+      if (!user || typeof user !== "object") {
+        throw new Error("Respons login tidak memuat data pengguna yang valid.");
       }
-      await SecureStore.setItemAsync(
-        SESSION_STORAGE_KEY,
-        JSON.stringify({ token: result.token, expiresAt: result.expires_at }),
-      );
-      sessionTokenRef.current = result.token;
-      sessionExpiresAtRef.current = result.expires_at;
-      setHasSessionToken(true);
-      setCurrentUser(result.user || null);
+
+      const hasValidToken =
+        typeof result.token === "string" &&
+        result.token &&
+        typeof result.expires_at === "string" &&
+        !isSessionExpired(result.expires_at);
+      if (hasValidToken) {
+        await SecureStore.setItemAsync(
+          SESSION_STORAGE_KEY,
+          JSON.stringify({ token: result.token, expiresAt: result.expires_at }),
+        );
+        sessionTokenRef.current = result.token;
+        sessionExpiresAtRef.current = result.expires_at;
+      } else {
+        sessionTokenRef.current = null;
+        sessionExpiresAtRef.current = null;
+        await SecureStore.deleteItemAsync(SESSION_STORAGE_KEY);
+      }
+      setHasSessionToken(Boolean(hasValidToken));
+      setCurrentUser(user);
       setSessionVerified(true);
       setLoginPassword("");
       setLoginVisible(false);
       setTab("home");
     } catch (error) {
-      Alert.alert("Gagal masuk", error?.message || "Periksa koneksi dan data login.");
+      setLoginError(getLoginFailureMessage(error));
     } finally {
       setLoginLoading(false);
     }
   };
 
   const logout = async () => {
-    if (!online) {
+    if (sessionTokenRef.current && !online) {
       Alert.alert("Perlu internet", "Hubungkan internet untuk mengakhiri sesi.");
       return;
     }
@@ -1218,7 +1293,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       );
       return;
     }
-    if (online && apiBase) {
+    if (sessionTokenRef.current && online && apiBase) {
       try {
         const result = await getJson(apiUrl("/api/auth/logout"), {
           method: "POST",
@@ -1577,6 +1652,18 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     setSettingsVisible(true);
   };
 
+  const callPosBunda = async () => {
+    try {
+      await Linking.openURL(`tel:${POSBUNDA_PHONE.replace(/\D/g, "")}`);
+    } catch (error) {
+      console.error("Gagal membuka aplikasi telepon", error);
+      Alert.alert(
+        "Telepon tidak tersedia",
+        "Perangkat ini tidak dapat membuka aplikasi telepon.",
+      );
+    }
+  };
+
   const renderDashboard = () => {
     const metrics = [
       {
@@ -1691,7 +1778,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     <>
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>POSYANDU NUSA INDAH · DESA PEDAWANG</Text>
-        <Text style={styles.heroTitle}>Sehat tumbuh,{"\n"}bahagia bersama.</Text>
+        <Text style={styles.heroTitle}>Cegah Stunting,{"\n"}Sehat tumbuh,{"\n"}bahagia bersama.</Text>
         <Text style={styles.heroSubtitle}>
           Informasi layanan ibu dan anak dalam genggaman keluarga.
         </Text>
@@ -1804,9 +1891,31 @@ function PosBundaApp({ darkMode, setDarkMode }) {
         <Text style={styles.sectionTitle}>Jam pelayanan</Text>
         <Text style={styles.cardDescription}>Senin–Jumat, pukul 08.00–12.00 WIB.</Text>
       </View>
+      <Pressable onPress={callPosBunda} style={styles.panel}>
+        <Text style={styles.sectionTitle}>Telepon / WhatsApp</Text>
+        <Text style={styles.cardDescription}>{POSBUNDA_PHONE}</Text>
+        <Text style={styles.linkText}>Hubungi Posyandu →</Text>
+      </Pressable>
       <Text style={styles.privacyNote}>
         Untuk memastikan jadwal layanan terbaru, periksa halaman Jadwal atau
         hubungi kader Posyandu di wilayah Anda.
+      </Text>
+    </>
+  );
+
+  const renderPhone = () => (
+    <>
+      <Text style={styles.pageTitle}>Telepon Posyandu</Text>
+      <Text style={styles.pageSubtitle}>
+        Hubungi Posyandu Nusa Indah Desa Pedawang.
+      </Text>
+      <Pressable onPress={callPosBunda} style={styles.panel}>
+        <Text style={styles.sectionTitle}>Telepon / WhatsApp</Text>
+        <Text style={styles.cardDescription}>{POSBUNDA_PHONE}</Text>
+        <Text style={styles.linkText}>Ketuk untuk menelepon →</Text>
+      </Pressable>
+      <Text style={styles.privacyNote}>
+        Panggilan telepon mungkin menggunakan pulsa atau paket layanan operator.
       </Text>
     </>
   );
@@ -2474,6 +2583,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       >
         {tab === "home" && (isAuthenticated ? renderDashboard() : renderHome())}
         {tab === "profile" && !isAuthenticated && renderProfile()}
+        {tab === "phone" && !isAuthenticated && renderPhone()}
         {tab === "contact" && !isAuthenticated && renderContact()}
         {tab === "schedule" && renderSchedule()}
         {tab === "adminMenu" && isAuthenticated && renderAdminMenu()}
@@ -2553,11 +2663,23 @@ function PosBundaApp({ darkMode, setDarkMode }) {
               <Text style={styles.pageSubtitle}>
                 Masuk diperlukan untuk mengirim perubahan dan memuat data dari server.
               </Text>
+              {!online || !apiBase || loginError ? (
+                <Text style={styles.errorText}>
+                  {!online
+                    ? "tidak ada internet, nyalakan internet data atau wifi internet yang tersedia"
+                    : !apiBase
+                      ? "koneksi tidak terhubung ke server pastikan internet berjalan cepat"
+                      : loginError}
+                </Text>
+              ) : null}
               <Text style={styles.inputLabel}>Username</Text>
               <TextInput
                 accessibilityLabel="Username"
                 value={loginUsername}
-                onChangeText={setLoginUsername}
+                onChangeText={(value) => {
+                  setLoginUsername(value);
+                  setLoginError("");
+                }}
                 autoCapitalize="none"
                 autoCorrect={false}
                 placeholder="Username"
@@ -2568,7 +2690,10 @@ function PosBundaApp({ darkMode, setDarkMode }) {
               <TextInput
                 accessibilityLabel="Password"
                 value={loginPassword}
-                onChangeText={setLoginPassword}
+                onChangeText={(value) => {
+                  setLoginPassword(value);
+                  setLoginError("");
+                }}
                 secureTextEntry
                 placeholder="Password"
                 placeholderTextColor={COLORS.placeholder}
