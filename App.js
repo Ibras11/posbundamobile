@@ -131,13 +131,14 @@ const ADMIN_TABS = [
 
 const HEALTH_RESOURCES = [
   { key: "balita", label: "Data Balita", group: "Data Prasekolah" },
-  { key: "praremaja", label: "Data Praremaja", group: "Data Sekolah" },
   { key: "tk_paud", label: "Data TK/PAUD", group: "Data Prasekolah" },
+  { key: "praremaja", label: "Data Praremaja", group: "Data Sekolah" },
   { key: "sekolah", label: "Data Sekolah", group: "Data Sekolah" },
   { key: "remaja", label: "Data Remaja", group: "Data Sekolah" },
   { key: "dewasa", label: "Data Dewasa", group: "Pelayanan Kesehatan" },
   { key: "lansia", label: "Data Lansia", group: "Pelayanan Kesehatan" },
   { key: "ibu", label: "Data Ibu", group: "Pelayanan Kesehatan" },
+  { key: "orang_tua", label: "Data Orang Tua", group: "Pelayanan Kesehatan" },
   { key: "imunisasi", label: "Imunisasi", group: "Pelayanan Kesehatan" },
   { key: "pertumbuhan", label: "Pertumbuhan", group: "Pelayanan Kesehatan" },
   { key: "jadwal", label: "Jadwal Posyandu", group: "Pelayanan Kesehatan" },
