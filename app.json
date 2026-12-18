@@ -13,7 +13,8 @@
       "bundleIdentifier": "id.desapedawang.posbunda"
     },
     "android": {
-      "package": "id.desapedawang.posbunda"
+      "package": "id.desapedawang.posbunda",
+      "softwareKeyboardLayoutMode": "resize"
     },
     "plugins": [
       "expo-secure-store"

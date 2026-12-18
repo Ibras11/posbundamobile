@@ -1,5 +1,7 @@
 import React, {
+  createContext,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useRef,
@@ -30,8 +32,12 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
-const COLORS = {
+const LIGHT_COLORS = {
   green: "#104F17",
+  button: "#104F17",
+  heroBackground: "#104F17",
+  buttonText: "#FFFFFF",
+  heroText: "#FFFFFF",
   greenLight: "#EAF4EA",
   ink: "#17221A",
   muted: "#6C786E",
@@ -40,18 +46,106 @@ const COLORS = {
   white: "#FFFFFF",
   amber: "#A65B00",
   red: "#A33434",
+  heroEyebrow: "#6A9E6C",
+  heroSubtitle: "#D8E9D8",
+  setupBackground: "#FFF7E9",
+  setupBorder: "#F3E2C2",
+  gold: "#C58628",
+  inputBackground: "#FCFDFC",
+  dangerBackground: "#FFF1F1",
+  articleIconBackground: "#FFF5E5",
+  articleIcon: "#B97818",
+  tabMuted: "#89938A",
+  offlineBackground: "#FFF2D8",
+  handle: "#CAD2CA",
+  cardGreen: "#104F17",
+  cardPurple: "#5752D8",
+  cardPink: "#D52B79",
+  cardTeal: "#079873",
+  cardOrange: "#D97706",
+  placeholder: "#98A39A",
 };
 
-const TABS = [
+const DARK_COLORS = {
+  green: "#74C983",
+  button: "#225F32",
+  heroBackground: "#164B27",
+  buttonText: "#FFFFFF",
+  heroText: "#F2F8F3",
+  greenLight: "#203D27",
+  ink: "#EDF4EE",
+  muted: "#A9B8AC",
+  border: "#304137",
+  background: "#101813",
+  white: "#1A261E",
+  amber: "#E7AB53",
+  red: "#F28A8A",
+  heroEyebrow: "#A8D5AE",
+  heroSubtitle: "#E0EEE2",
+  setupBackground: "#2B251A",
+  setupBorder: "#51432C",
+  gold: "#E1B75B",
+  inputBackground: "#17221A",
+  dangerBackground: "#351F20",
+  articleIconBackground: "#342B1C",
+  articleIcon: "#E3B95C",
+  tabMuted: "#9EAAA1",
+  offlineBackground: "#3A2D1A",
+  handle: "#526156",
+  cardGreen: "#164B27",
+  cardPurple: "#4540B5",
+  cardPink: "#A92260",
+  cardTeal: "#08765D",
+  cardOrange: "#A94F08",
+  placeholder: "#83958A",
+};
+
+const ThemeContext = createContext(null);
+
+function useAppTheme() {
+  const theme = useContext(ThemeContext);
+  if (!theme) throw new Error("Komponen PosBunda harus berada di dalam ThemeContext.");
+  return theme;
+}
+
+const PUBLIC_TABS = [
   { key: "home", label: "Beranda", icon: "⌂" },
+  { key: "profile", label: "Profil", icon: "◉" },
   { key: "schedule", label: "Jadwal", icon: "▦" },
-  { key: "records", label: "Data", icon: "▣" },
-  { key: "kms", label: "KMS", icon: "♡" },
+  { key: "kms", label: "KMS Warga", icon: "♡" },
   { key: "articles", label: "Artikel", icon: "▤" },
+  { key: "contact", label: "Kontak", icon: "✆" },
+];
+
+const ADMIN_TABS = [
+  { key: "home", label: "Dashboard", icon: "⌂" },
+  { key: "records", label: "CRUD Data", icon: "▣" },
+  { key: "adminMenu", label: "Layanan", icon: "☰" },
+];
+
+const HEALTH_RESOURCES = [
+  { key: "balita", label: "Data Balita", group: "Data Prasekolah" },
+  { key: "tk_paud", label: "Data TK/PAUD", group: "Data Prasekolah" },
+  { key: "sekolah", label: "Data Sekolah", group: "Data Sekolah" },
+  { key: "remaja", label: "Data Remaja", group: "Data Sekolah" },
+  { key: "dewasa", label: "Data Dewasa", group: "Pelayanan Kesehatan" },
+  { key: "pralansia", label: "Data Pralansia", group: "Pelayanan Kesehatan" },
+  { key: "lansia", label: "Data Lansia", group: "Pelayanan Kesehatan" },
+  { key: "ibu", label: "Data Ibu", group: "Pelayanan Kesehatan" },
+  { key: "orang_tua", label: "Data Orang Tua", group: "Pelayanan Kesehatan" },
+  { key: "imunisasi", label: "Imunisasi", group: "Pelayanan Kesehatan" },
+  { key: "pertumbuhan", label: "Pertumbuhan", group: "Pelayanan Kesehatan" },
+  {
+    key: "riwayat_pelayanan",
+    label: "Riwayat Pelayanan",
+    group: "Pelayanan Kesehatan",
+  },
+  { key: "jadwal", label: "Jadwal Posyandu", group: "Pelayanan Kesehatan" },
 ];
 
 const STORAGE_KEY = "posbunda-mobile-offline-v1";
 const SESSION_STORAGE_KEY = "posbunda-mobile-session-v1";
+const THEME_STORAGE_KEY = "posbunda-mobile-theme-v1";
 const DEFAULT_API_BASE_URL = "https://posbunda.desapedawang.id";
 
 const RECORD_TYPES = [
@@ -136,10 +230,79 @@ const RECORD_TYPES = [
 
 const EMPTY_RECORDS = {
   balita: [],
+  tk_paud: [],
+  sekolah: [],
+  remaja: [],
+  dewasa: [],
+  pralansia: [],
+  lansia: [],
+  orang_tua: [],
   pertumbuhan: [],
   imunisasi: [],
   ibu: [],
+  riwayat_pelayanan: [],
+  jadwal: [],
 };
+
+function normalizeResourceSchema(resource, definition) {
+  if (!definition || !Array.isArray(definition.fields)) {
+    throw new Error(`Metadata kolom untuk ${resource} tidak valid.`);
+  }
+
+  const resourceInfo = HEALTH_RESOURCES.find((item) => item.key === resource);
+  const fields = definition.fields
+    .filter((field) => !field.readOnly && !field.generated)
+    .map((field) => {
+      const key = field.name || field.key;
+      if (typeof key !== "string" || !key) {
+        throw new Error(`Metadata ${resource} memiliki kolom tanpa nama.`);
+      }
+
+      const rawType = String(field.type || "text").toLowerCase();
+      const type =
+        /^(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|number)(\(|$)/.test(
+            rawType,
+        )
+          ? "number"
+            : rawType === "date"
+            ? "date"
+            : ["enum", "select", "boolean"].includes(rawType)
+              ? "select"
+              : ["textarea", "multiline"].includes(rawType)
+                ? "multiline"
+                : field.relation === "balita"
+                  ? "child"
+                  : "text";
+
+      return {
+        ...field,
+        key,
+        name: key,
+        label: field.label || key.replace(/_/g, " "),
+        type,
+        required: Boolean(field.required),
+        options: Array.isArray(field.options || field.enumValues)
+          ? field.options || field.enumValues
+          : rawType === "boolean"
+            ? [
+                { label: "Ya", value: true },
+                { label: "Tidak", value: false },
+              ]
+            : [],
+        multiline: type === "multiline" || Boolean(field.multiline),
+      };
+    });
+
+  if (fields.length === 0) {
+    throw new Error(`Metadata ${resource} tidak memiliki kolom yang dapat diisi.`);
+  }
+
+  return {
+    key: resource,
+    label: definition.label || resourceInfo?.label || resource,
+    fields,
+  };
+}
 
 function createLocalId() {
   return `local-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
@@ -171,7 +334,10 @@ function decodeServerRows(table, rows, currentRecords) {
       const existing = existingByServerId.get(String(row.id));
       const child =
         table === "pertumbuhan" || table === "imunisasi"
-          ? getChildByReference(currentRecords, row.balitaId)
+          ? getChildByReference(
+              currentRecords,
+              row.balitaId || row.balita_id || row.id_balita,
+            )
           : null;
       return (
         local || {
@@ -203,12 +369,14 @@ function getChildByReference(records, reference) {
   );
 }
 
-function makeServerPayload(table, record, records, user) {
-  const config = RECORD_TYPES.find((item) => item.key === table);
+function makeServerPayload(table, record, records, user, configOverride) {
+  const config =
+    configOverride || RECORD_TYPES.find((item) => item.key === table);
   if (!config) throw new Error("Jenis data tidak didukung.");
 
   const payload = {};
   for (const field of config.fields) {
+    const key = field.key || field.name;
     if (field.type === "child") {
       const child = getChildByReference(records, [
         record._balitaLocalId,
@@ -219,20 +387,23 @@ function makeServerPayload(table, record, records, user) {
           "Data balita terkait belum tersinkron. Sinkronkan data balita terlebih dahulu.",
         );
       }
-      payload.balitaId = child._serverId;
-      payload.namaBalita = child.nama;
+      payload[field.name || key] = child._serverId;
+      if (field.displayNameColumn) {
+        payload[field.displayNameColumn] = child.nama;
+      } else if (table === "pertumbuhan" || table === "imunisasi") {
+        payload.namaBalita = child.nama;
+      }
       continue;
     }
-    payload[field.key] =
-      record[field.key] === undefined || record[field.key] === ""
+    payload[field.name || key] =
+      record[key] === undefined || record[key] === ""
         ? null
-        : record[field.key];
+        : record[key];
   }
 
   if (table === "balita" && user?.role === "petugas_posyandu") {
     payload.petugas_id = user.id;
   }
-  if (record._serverId) payload.id = record._serverId;
   return payload;
 }
 
@@ -315,6 +486,7 @@ function isSessionExpired(expiresAt) {
 }
 
 function AppButton({ title, onPress, secondary, disabled, style }) {
+  const { styles } = useAppTheme();
   return (
     <Pressable
       accessibilityRole="button"
@@ -335,6 +507,7 @@ function AppButton({ title, onPress, secondary, disabled, style }) {
 }
 
 function SectionTitle({ title, action, onAction }) {
+  const { styles } = useAppTheme();
   return (
     <View style={styles.sectionHeading}>
       <Text style={styles.sectionTitle}>{title}</Text>
@@ -348,6 +521,7 @@ function SectionTitle({ title, action, onAction }) {
 }
 
 function EmptyState({ title, detail }) {
+  const { styles } = useAppTheme();
   return (
     <View style={styles.emptyState}>
       <Text style={styles.emptyTitle}>{title}</Text>
@@ -357,6 +531,7 @@ function EmptyState({ title, detail }) {
 }
 
 function ScheduleCard({ item }) {
+  const { styles } = useAppTheme();
   const time = [timeText(item.jam), timeText(item.jam_selesai)]
     .filter(Boolean)
     .join(" – ");
@@ -386,6 +561,7 @@ function ScheduleCard({ item }) {
 }
 
 function ArticleCard({ item, onPress }) {
+  const { styles } = useAppTheme();
   return (
     <Pressable onPress={onPress} style={styles.articleCard}>
       <View style={styles.articleIcon}>
@@ -406,6 +582,55 @@ function ArticleCard({ item, onPress }) {
 }
 
 export default function App() {
+  return (
+    <SafeAreaProvider>
+      <ThemeRoot />
+    </SafeAreaProvider>
+  );
+}
+
+function ThemeRoot() {
+  const [darkMode, setDarkMode] = useState(false);
+  const [themeReady, setThemeReady] = useState(false);
+  const colors = darkMode ? DARK_COLORS : LIGHT_COLORS;
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(THEME_STORAGE_KEY)
+      .then((savedTheme) => {
+        if (active) setDarkMode(savedTheme === "dark");
+      })
+      .catch((error) => {
+        console.error("Gagal membaca tema PosBunda", error);
+      })
+      .finally(() => {
+        if (active) setThemeReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!themeReady) return;
+    AsyncStorage.setItem(THEME_STORAGE_KEY, darkMode ? "dark" : "light").catch(
+      (error) => {
+        console.error("Gagal menyimpan tema PosBunda", error);
+      },
+    );
+  }, [darkMode, themeReady]);
+
+  const theme = useMemo(() => ({ colors, styles }), [colors, styles]);
+  return (
+    <ThemeContext.Provider value={theme}>
+      <PosBundaApp darkMode={darkMode} setDarkMode={setDarkMode} />
+    </ThemeContext.Provider>
+  );
+}
+
+function PosBundaApp({ darkMode, setDarkMode }) {
+  const { colors: COLORS, styles } = useAppTheme();
   const insets = useSafeAreaInsets();
   const [tab, setTab] = useState("home");
   const [apiBase, setApiBase] = useState(DEFAULT_API_BASE_URL);
@@ -414,10 +639,11 @@ export default function App() {
   const [schedule, setSchedule] = useState([]);
   const [articles, setArticles] = useState([]);
   const [records, setRecords] = useState(EMPTY_RECORDS);
+  const [resourceSchemas, setResourceSchemas] = useState({});
+  const [schemaErrors, setSchemaErrors] = useState({});
   const [outbox, setOutbox] = useState([]);
   const [hydrated, setHydrated] = useState(false);
   const [sessionStorageReady, setSessionStorageReady] = useState(false);
-  const [sessionCheckComplete, setSessionCheckComplete] = useState(false);
   const [sessionVerified, setSessionVerified] = useState(false);
   const [hasSessionToken, setHasSessionToken] = useState(false);
   const [online, setOnline] = useState(false);
@@ -445,14 +671,15 @@ export default function App() {
   const syncInProgress = useRef(false);
   const sessionTokenRef = useRef(null);
   const sessionExpiresAtRef = useRef(null);
+  const isAuthenticated = Boolean(currentUser && sessionVerified);
 
   const clearStoredSession = useCallback(async () => {
     sessionTokenRef.current = null;
     sessionExpiresAtRef.current = null;
     setHasSessionToken(false);
     setSessionVerified(false);
-    setSessionCheckComplete(true);
     setCurrentUser(null);
+    setTab("home");
     try {
       await SecureStore.deleteItemAsync(SESSION_STORAGE_KEY);
     } catch (error) {
@@ -515,8 +742,12 @@ export default function App() {
 
   const loadProtectedRecords = useCallback(async () => {
     if (!apiBase || !online || !currentUser || !sessionVerified) return;
+    const config =
+      resourceSchemas[recordType] ||
+      RECORD_TYPES.find((item) => item.key === recordType);
+    const needsBalita = config?.fields.some((field) => field.type === "child");
     const tables =
-      recordType === "pertumbuhan" || recordType === "imunisasi"
+      needsBalita && recordType !== "balita"
         ? ["balita", recordType]
         : [recordType];
     const results = await Promise.allSettled(
@@ -562,8 +793,46 @@ export default function App() {
     online,
     recordType,
     replaceRecords,
+    resourceSchemas,
     sessionVerified,
   ]);
+
+  const loadResourceSchema = useCallback(
+    async (resource, force = false) => {
+      if (resourceSchemas[resource] && !force) return resourceSchemas[resource];
+      if (!online || !currentUser || !sessionVerified) {
+        return resourceSchemas[resource] || null;
+      }
+
+      setSchemaErrors((current) => ({ ...current, [resource]: "" }));
+      try {
+        const payload = await getJson(apiUrl(`/api/${resource}/schema`), {
+          headers: sessionTokenRef.current
+            ? { Authorization: `Bearer ${sessionTokenRef.current}` }
+            : {},
+        });
+        const schema = normalizeResourceSchema(
+          resource,
+          getResponseData(payload),
+        );
+        setResourceSchemas((current) => ({ ...current, [resource]: schema }));
+        return schema;
+      } catch (error) {
+        if (error?.status === 401) await clearStoredSession();
+        const message = error?.message || `Gagal memuat metadata ${resource}.`;
+        setSchemaErrors((current) => ({ ...current, [resource]: message }));
+        throw error;
+      }
+    },
+    [
+      apiUrl,
+      clearStoredSession,
+      currentUser,
+      online,
+      resourceSchemas,
+      sessionVerified,
+    ],
+  );
 
   const syncQueue = useCallback(async () => {
     if (
@@ -614,7 +883,14 @@ export default function App() {
               url += `/${encodeURIComponent(operation.serverId)}`;
             }
             body = JSON.stringify(
-              makeServerPayload(operation.table, row, recordsRef.current, currentUser),
+              makeServerPayload(
+                operation.table,
+                row,
+                recordsRef.current,
+                currentUser,
+                resourceSchemas[operation.table] ||
+                  RECORD_TYPES.find((item) => item.key === operation.table),
+              ),
             );
           }
 
@@ -705,6 +981,7 @@ export default function App() {
     online,
     replaceOutbox,
     replaceRecords,
+    resourceSchemas,
     sessionVerified,
   ]);
 
@@ -725,6 +1002,7 @@ export default function App() {
           const savedRecords = { ...EMPTY_RECORDS, ...(saved.records || {}) };
           recordsRef.current = savedRecords;
           setRecords(savedRecords);
+          setResourceSchemas(saved.resourceSchemas || {});
           const savedOutbox = Array.isArray(saved.outbox) ? saved.outbox : [];
           outboxRef.current = savedOutbox;
           setOutbox(savedOutbox);
@@ -751,6 +1029,7 @@ export default function App() {
         apiBase,
         schedule,
         articles,
+        resourceSchemas,
         records,
         outbox,
         currentUser,
@@ -759,7 +1038,16 @@ export default function App() {
       console.error("Gagal menyimpan data offline PosBunda", error);
       setStorageError("Penyimpanan lokal gagal. Pastikan ruang perangkat masih tersedia.");
     });
-  }, [apiBase, articles, currentUser, hydrated, outbox, records, schedule]);
+  }, [
+    apiBase,
+    articles,
+    currentUser,
+    hydrated,
+    outbox,
+    records,
+    resourceSchemas,
+    schedule,
+  ]);
 
   useEffect(() => {
     const unsubscribe = NetInfo.addEventListener((state) => {
@@ -819,12 +1107,10 @@ export default function App() {
       if (sessionTokenRef.current) clearStoredSession();
       setSessionVerified(false);
       setCurrentUser(null);
-      setSessionCheckComplete(true);
       return;
     }
     setHasSessionToken(true);
     setSessionVerified(true);
-    setSessionCheckComplete(true);
     setLoginVisible(false);
   }, [clearStoredSession, hydrated, sessionStorageReady]);
 
@@ -834,6 +1120,13 @@ export default function App() {
     const refreshAndSync = async () => {
       await syncQueue();
       if (active && tab === "records") await loadProtectedRecords();
+      if (active && tab === "records") {
+        try {
+          await loadResourceSchema(recordType);
+        } catch (error) {
+          console.error(`Gagal memuat metadata ${recordType}`, error);
+        }
+      }
     };
     refreshAndSync();
     return () => {
@@ -842,28 +1135,12 @@ export default function App() {
   }, [
     currentUser,
     loadProtectedRecords,
+    loadResourceSchema,
     online,
+    recordType,
     sessionVerified,
     syncQueue,
     tab,
-  ]);
-
-  useEffect(() => {
-    if (
-      hydrated &&
-      sessionStorageReady &&
-      sessionCheckComplete &&
-      apiBase &&
-      !hasSessionToken
-    ) {
-      setLoginVisible(true);
-    }
-  }, [
-    apiBase,
-    hasSessionToken,
-    hydrated,
-    sessionCheckComplete,
-    sessionStorageReady,
   ]);
 
   useEffect(() => {
@@ -919,9 +1196,9 @@ export default function App() {
       setHasSessionToken(true);
       setCurrentUser(result.user || null);
       setSessionVerified(true);
-      setSessionCheckComplete(true);
       setLoginPassword("");
       setLoginVisible(false);
+      setTab("home");
     } catch (error) {
       Alert.alert("Gagal masuk", error?.message || "Periksa koneksi dan data login.");
     } finally {
@@ -965,21 +1242,43 @@ export default function App() {
       }
     }
     await clearStoredSession();
-    setLoginVisible(true);
+    setLoginVisible(false);
+    setTab("home");
+  };
+
+  const getRecordConfig = (resource) =>
+    resourceSchemas[resource] ||
+    RECORD_TYPES.find((item) => item.key === resource) ||
+    null;
+
+  const selectHealthResource = (resource) => {
+    setRecordType(resource);
+    setTab("records");
   };
 
   const openRecordForm = (row = null) => {
-    const config = RECORD_TYPES.find((item) => item.key === recordType);
+    const config = getRecordConfig(recordType);
+    if (!config) {
+      setSchemaErrors((current) => ({
+        ...current,
+        [recordType]: "Metadata formulir belum tersedia. Sambungkan internet dan muat ulang.",
+      }));
+      return;
+    }
     const values = {};
     for (const field of config.fields) {
+      const key = field.key || field.name;
       if (field.type === "child") {
-        values[field.key] =
+        values[key] =
           row?._balitaLocalId ||
-          getChildByReference(recordsRef.current, row?.balitaId)?._localId ||
+          getChildByReference(recordsRef.current, [
+            row?.[key],
+            row?.balitaId,
+          ])?._localId ||
           "";
       } else {
-        const value = row?.[field.key];
-        values[field.key] =
+        const value = row?.[key];
+        values[key] =
           value == null
             ? ""
             : field.type === "date"
@@ -998,9 +1297,15 @@ export default function App() {
       setFormError("Tunggu sinkronisasi selesai sebelum mengubah data.");
       return;
     }
-    const config = RECORD_TYPES.find((item) => item.key === recordType);
+    const config = getRecordConfig(recordType);
+    if (!config) {
+      setFormError("Metadata formulir belum tersedia.");
+      return;
+    }
     const missing = config.fields.find(
-      (field) => field.required && !String(formValues[field.key] ?? "").trim(),
+      (field) =>
+        field.required &&
+        !String(formValues[field.key || field.name] ?? "").trim(),
     );
     if (missing) {
       setFormError(`${missing.label} wajib diisi.`);
@@ -1009,7 +1314,8 @@ export default function App() {
 
     const values = {};
     for (const field of config.fields) {
-      const raw = String(formValues[field.key] ?? "").trim();
+      const key = field.key || field.name;
+      const raw = String(formValues[key] ?? "").trim();
       if (field.type === "child") {
         const child = getChildByReference(recordsRef.current, raw);
         if (!child) {
@@ -1017,19 +1323,26 @@ export default function App() {
           return;
         }
         values._balitaLocalId = child._localId;
+        values[key] = child._serverId || child._localId;
         values.balitaId = child._serverId || child._localId;
       } else if (field.type === "number") {
         if (raw && !Number.isFinite(Number(raw.replace(",", ".")))) {
           setFormError(`${field.label} harus berupa angka.`);
           return;
         }
-        values[field.key] = raw ? Number(raw.replace(",", ".")) : null;
+        values[key] = raw ? Number(raw.replace(",", ".")) : null;
       } else {
         if (field.type === "date" && raw && !isValidDateOnly(raw)) {
           setFormError(`Format ${field.label} harus YYYY-MM-DD.`);
           return;
         }
-        values[field.key] = raw || null;
+        const booleanSelect =
+          field.type === "select" &&
+          field.options.some((option) => {
+            const value = typeof option === "string" ? option : option.value;
+            return typeof value === "boolean";
+          });
+        values[key] = booleanSelect ? raw === "true" : raw || null;
       }
     }
 
@@ -1214,6 +1527,8 @@ export default function App() {
     if (cleaned !== apiBase) {
       setSchedule([]);
       setArticles([]);
+      setResourceSchemas({});
+      setSchemaErrors({});
       replaceRecords(EMPTY_RECORDS);
       setCurrentUser(null);
       setSyncError("");
@@ -1262,6 +1577,116 @@ export default function App() {
     setSettingsVisible(true);
   };
 
+  const renderDashboard = () => {
+    const metrics = [
+      {
+        label: "Total Balita",
+        value: records.balita.length,
+        icon: "◉",
+        color: COLORS.cardGreen,
+      },
+      {
+        label: "Data Ibu",
+        value: records.ibu.length,
+        icon: "♡",
+        color: COLORS.cardPink,
+      },
+      {
+        label: "Imunisasi",
+        value: records.imunisasi.length,
+        icon: "✚",
+        color: COLORS.cardTeal,
+      },
+      {
+        label: "Pertumbuhan",
+        value: records.pertumbuhan.length,
+        icon: "↗",
+        color: COLORS.cardOrange,
+      },
+    ];
+
+    return (
+      <>
+        <View style={styles.dashboardWelcome}>
+          <Text style={styles.eyebrow}>POSYANDU NUSA INDAH · DESA PEDAWANG</Text>
+          <Text style={styles.dashboardTitle}>Dashboard</Text>
+          <Text style={styles.dashboardSubtitle}>
+            Halo, {currentUser?.nama_lengkap || currentUser?.username || "Kader"}.
+            Ringkasan berikut berasal dari data yang tersimpan di perangkat.
+          </Text>
+        </View>
+
+        <View style={styles.dashboardMetrics}>
+          {metrics.map((metric) => (
+            <View
+              key={metric.label}
+              style={[styles.dashboardMetric, { backgroundColor: metric.color }]}
+            >
+              <Text style={styles.dashboardMetricIcon}>{metric.icon}</Text>
+              <Text style={styles.dashboardMetricValue}>{metric.value}</Text>
+              <Text style={styles.dashboardMetricLabel}>{metric.label}</Text>
+            </View>
+          ))}
+        </View>
+
+        {outbox.length ? (
+          <Pressable
+            onPress={() => setTab("adminMenu")}
+            style={styles.dashboardSyncNotice}
+          >
+            <Text style={styles.dashboardSyncTitle}>
+              {outbox.length} perubahan menunggu sinkronisasi
+            </Text>
+            <Text style={styles.dashboardSyncText}>
+              Buka Data Kesehatan untuk menyinkronkan sekarang.
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <SectionTitle title="Layanan Posyandu" />
+        <View style={styles.quickGrid}>
+          <Pressable onPress={() => setTab("adminMenu")} style={styles.quickCard}>
+            <Text style={styles.quickIcon}>▣</Text>
+            <Text style={styles.quickTitle}>Data Kesehatan</Text>
+            <Text style={styles.quickDetail}>Balita, ibu, imunisasi, dan pertumbuhan</Text>
+          </Pressable>
+          <Pressable onPress={() => setTab("schedule")} style={styles.quickCard}>
+            <Text style={styles.quickIcon}>▦</Text>
+            <Text style={styles.quickTitle}>Jadwal Posyandu</Text>
+            <Text style={styles.quickDetail}>Lihat jadwal pelayanan terdekat</Text>
+          </Pressable>
+        </View>
+        <View style={styles.quickGrid}>
+          <Pressable onPress={() => setTab("kms")} style={styles.quickCard}>
+            <Text style={styles.quickIcon}>♡</Text>
+            <Text style={styles.quickTitle}>KMS Online</Text>
+            <Text style={styles.quickDetail}>Periksa informasi pertumbuhan anak</Text>
+          </Pressable>
+          <Pressable onPress={() => setTab("articles")} style={styles.quickCard}>
+            <Text style={[styles.quickIcon, styles.quickIconGold]}>✦</Text>
+            <Text style={styles.quickTitle}>Artikel & Berita</Text>
+            <Text style={styles.quickDetail}>Informasi kesehatan keluarga</Text>
+          </Pressable>
+        </View>
+
+        <SectionTitle
+          title="Jadwal terdekat"
+          action="Semua jadwal"
+          onAction={() => setTab("schedule")}
+        />
+        {upcomingSchedule.length ? (
+          <ScheduleCard item={upcomingSchedule[0]} />
+        ) : (
+          <View style={styles.panel}>
+            <Text style={styles.panelText}>
+              Belum ada jadwal mendatang. Tarik layar ke bawah untuk memuat ulang.
+            </Text>
+          </View>
+        )}
+      </>
+    );
+  };
+
   const renderHome = () => (
     <>
       <View style={styles.hero}>
@@ -1273,6 +1698,7 @@ export default function App() {
         <AppButton
           title="Lihat jadwal Posyandu"
           onPress={() => setTab("schedule")}
+          secondary
           style={styles.heroButton}
         />
         <View style={styles.heroDecor} />
@@ -1289,35 +1715,33 @@ export default function App() {
         </Pressable>
       ) : null}
 
-      <Pressable
-        onPress={() => setTab("records")}
-        style={styles.dataAccessCard}
-      >
-        <Text style={styles.dataAccessIcon}>▣</Text>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.quickTitle}>Data Kesehatan</Text>
-          <Text style={styles.quickDetail}>
-            Balita, pertumbuhan, imunisasi, dan data ibu
-          </Text>
-        </View>
-        <Text style={styles.linkText}>Buka →</Text>
-      </Pressable>
-
       <SectionTitle
-        title="Akses cepat"
-        action="Atur server"
-        onAction={openSettings}
+        title="Tentang Posyandu"
+        action="Kenali kami"
+        onAction={() => setTab("profile")}
       />
       <View style={styles.quickGrid}>
+        <Pressable onPress={() => setTab("profile")} style={styles.quickCard}>
+          <Text style={styles.quickIcon}>◉</Text>
+          <Text style={styles.quickTitle}>Profil</Text>
+          <Text style={styles.quickDetail}>Kenali Posyandu Nusa Indah</Text>
+        </Pressable>
         <Pressable onPress={() => setTab("kms")} style={styles.quickCard}>
           <Text style={styles.quickIcon}>♡</Text>
-          <Text style={styles.quickTitle}>KMS Online</Text>
+          <Text style={styles.quickTitle}>KMS Warga</Text>
           <Text style={styles.quickDetail}>Cek informasi pertumbuhan anak</Text>
         </Pressable>
+      </View>
+      <View style={styles.quickGrid}>
         <Pressable onPress={() => setTab("articles")} style={styles.quickCard}>
           <Text style={[styles.quickIcon, styles.quickIconGold]}>✦</Text>
           <Text style={styles.quickTitle}>Artikel</Text>
           <Text style={styles.quickDetail}>Baca info kesehatan keluarga</Text>
+        </Pressable>
+        <Pressable onPress={() => setTab("contact")} style={styles.quickCard}>
+          <Text style={styles.quickIcon}>✆</Text>
+          <Text style={styles.quickTitle}>Kontak</Text>
+          <Text style={styles.quickDetail}>Lokasi dan jam pelayanan</Text>
         </Pressable>
       </View>
 
@@ -1338,6 +1762,52 @@ export default function App() {
         </View>
       )}
       {loadError ? <Text style={styles.errorText}>{loadError}</Text> : null}
+    </>
+  );
+
+  const renderProfile = () => (
+    <>
+      <Text style={styles.pageTitle}>Profil Posyandu</Text>
+      <Text style={styles.pageSubtitle}>Posyandu Nusa Indah · Desa Pedawang</Text>
+      <View style={styles.panel}>
+        <Text style={styles.sectionTitle}>Tentang kami</Text>
+        <Text style={styles.cardDescription}>
+          Posyandu Nusa Indah menyediakan informasi dan layanan kesehatan ibu,
+          anak, serta keluarga di Desa Pedawang.
+        </Text>
+      </View>
+      <View style={styles.panel}>
+        <Text style={styles.sectionTitle}>Layanan</Text>
+        <Text style={styles.cardDescription}>
+          Pemantauan tumbuh kembang, imunisasi, edukasi kesehatan, dan pelayanan
+          Posyandu untuk warga.
+        </Text>
+      </View>
+      <AppButton
+        title="Lihat jadwal pelayanan"
+        onPress={() => setTab("schedule")}
+      />
+    </>
+  );
+
+  const renderContact = () => (
+    <>
+      <Text style={styles.pageTitle}>Kontak & Lokasi</Text>
+      <Text style={styles.pageSubtitle}>Informasi pelayanan Posyandu Nusa Indah.</Text>
+      <View style={styles.panel}>
+        <Text style={styles.sectionTitle}>Lokasi pelayanan</Text>
+        <Text style={styles.cardDescription}>
+          Balai Desa Pedawang, Kecamatan Karanganyar.
+        </Text>
+      </View>
+      <View style={styles.panel}>
+        <Text style={styles.sectionTitle}>Jam pelayanan</Text>
+        <Text style={styles.cardDescription}>Senin–Jumat, pukul 08.00–12.00 WIB.</Text>
+      </View>
+      <Text style={styles.privacyNote}>
+        Untuk memastikan jadwal layanan terbaru, periksa halaman Jadwal atau
+        hubungi kader Posyandu di wilayah Anda.
+      </Text>
     </>
   );
 
@@ -1384,7 +1854,7 @@ export default function App() {
             setKmsResult(null);
           }}
           placeholder="Masukkan 16 angka NIK"
-          placeholderTextColor="#98A39A"
+          placeholderTextColor={COLORS.placeholder}
           keyboardType="number-pad"
           maxLength={16}
           style={styles.input}
@@ -1456,15 +1926,82 @@ export default function App() {
     </>
   );
 
-  const renderRecords = () => {
-    const config = RECORD_TYPES.find((item) => item.key === recordType);
-    const visibleRecords = records[recordType] || [];
+  const renderAdminMenu = () => {
+    const groups = [...new Set(HEALTH_RESOURCES.map((item) => item.group))];
     return (
       <>
         <Text style={styles.pageTitle}>Data Kesehatan</Text>
         <Text style={styles.pageSubtitle}>
+          Pilih kategori untuk melihat atau mengelola data. Data tersimpan di
+          perangkat saat offline dan menunggu sinkronisasi.
+        </Text>
+        {groups.map((group) => (
+          <View key={group}>
+            <SectionTitle title={group} />
+            <View style={styles.quickGrid}>
+              {HEALTH_RESOURCES.filter((item) => item.group === group).map((item) => (
+                <Pressable
+                  key={item.key}
+                  onPress={() => selectHealthResource(item.key)}
+                  style={styles.quickCard}
+                >
+                  <Text style={styles.quickIcon}>▣</Text>
+                  <Text style={styles.quickTitle}>{item.label}</Text>
+                  <Text style={styles.quickDetail}>
+                    {records[item.key]?.length || 0} data tersimpan di perangkat
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        ))}
+        {outbox.length ? (
+          <AppButton
+            title={syncing ? "Menyinkronkan..." : "Sinkronkan perubahan"}
+            onPress={syncQueue}
+            disabled={!online || syncing}
+            style={styles.formSubmit}
+          />
+        ) : null}
+      </>
+    );
+  };
+
+  const renderRecords = () => {
+    const config = getRecordConfig(recordType) || {
+      label: HEALTH_RESOURCES.find((item) => item.key === recordType)?.label || recordType,
+      fields: [],
+    };
+    const visibleRecords = records[recordType] || [];
+    const schemaMessage =
+      schemaErrors[recordType] ||
+      (config.fields.length === 0
+        ? online
+          ? "Metadata formulir belum dimuat. Pastikan API menyediakan GET /api/{resource}/schema."
+          : "Metadata formulir belum tersimpan di perangkat. Sambungkan internet untuk memuatnya."
+        : "");
+    return (
+      <>
+        <Text style={styles.pageTitle}>{config?.label || "Data Kesehatan"}</Text>
+        <Text style={styles.pageSubtitle}>
           Data dan perubahan disimpan di perangkat, lalu dikirim ke server saat online.
         </Text>
+        {schemaMessage ? (
+          <View style={styles.resultError}>
+            <Text style={styles.resultTitle}>Formulir belum tersedia</Text>
+            <Text style={styles.cardDescription}>{schemaMessage}</Text>
+            <AppButton
+              title="Coba muat metadata lagi"
+              onPress={() =>
+                loadResourceSchema(recordType, true).catch((error) =>
+                  console.error(`Gagal memuat metadata ${recordType}`, error),
+                )
+              }
+              disabled={!online || !sessionVerified}
+              style={styles.formSubmit}
+            />
+          </View>
+        ) : null}
 
         <View style={styles.syncPanel}>
           <View style={styles.syncPanelHeading}>
@@ -1542,7 +2079,7 @@ export default function App() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.recordTypeRow}
         >
-          {RECORD_TYPES.map((item) => (
+          {HEALTH_RESOURCES.map((item) => (
             <Pressable
               key={item.key}
               onPress={() => setRecordType(item.key)}
@@ -1568,7 +2105,7 @@ export default function App() {
           <AppButton
             title="+ Tambah"
             onPress={() => openRecordForm()}
-            disabled={syncing}
+            disabled={syncing || config.fields.length === 0}
             style={styles.addButton}
           />
         </View>
@@ -1579,12 +2116,16 @@ export default function App() {
               recordsRef.current,
               [row._balitaLocalId, row.balitaId],
             );
+            const titleField = config.fields.find((field) =>
+              /nama|judul|kegiatan/i.test(field.label || field.key),
+            );
             const title =
               row.nama ||
               child?.nama ||
               row.balita_nama ||
               row.namaBalita ||
               row.jenis ||
+              (titleField ? row[titleField.key] : null) ||
               config.label;
             const detail =
               recordType === "balita"
@@ -1601,6 +2142,18 @@ export default function App() {
                     ]
                       .filter(Boolean)
                       .join(" · ");
+            const genericDetail = config.fields
+              .filter(
+                (field) =>
+                  !/nik|nama|password|token/i.test(
+                    `${field.key} ${field.label}`,
+                  ) &&
+                  row[field.key] != null &&
+                  row[field.key] !== "",
+              )
+              .slice(0, 2)
+              .map((field) => `${field.label}: ${row[field.key]}`)
+              .join(" · ");
             return (
               <View key={row._localId} style={styles.recordCard}>
                 <View style={styles.recordRowHeading}>
@@ -1620,7 +2173,9 @@ export default function App() {
                         : "Tersimpan lokal"}
                   </Text>
                 </View>
-                {detail ? <Text style={styles.cardMeta}>{detail}</Text> : null}
+                {detail || genericDetail ? (
+                  <Text style={styles.cardMeta}>{detail || genericDetail}</Text>
+                ) : null}
                 {row._syncState === "pending" &&
                 outbox.some(
                   (operation) =>
@@ -1678,7 +2233,10 @@ export default function App() {
   };
 
   const renderRecordForm = () => {
-    const config = RECORD_TYPES.find((item) => item.key === recordType);
+    const config = getRecordConfig(recordType) || {
+      label: HEALTH_RESOURCES.find((item) => item.key === recordType)?.label || recordType,
+      fields: [],
+    };
     return (
       <Modal
         visible={formVisible}
@@ -1729,7 +2287,7 @@ export default function App() {
                       const optionLabel =
                         typeof option === "string" ? option : option.label;
                       const selected =
-                        String(formValues[field.key] || "") === String(optionValue);
+                        String(formValues[field.key] ?? "") === String(optionValue);
                       return (
                         <Pressable
                           key={optionValue}
@@ -1808,15 +2366,19 @@ export default function App() {
                         ? "YYYY-MM-DD"
                         : `Masukkan ${field.label.toLowerCase()}`
                     }
-                    placeholderTextColor="#98A39A"
+                    placeholderTextColor={COLORS.placeholder}
                     keyboardType={
                       field.type === "number"
                         ? "decimal-pad"
                         : field.keyboardType || "default"
                     }
-                    multiline={Boolean(field.multiline)}
+                    multiline={Boolean(field.multiline || field.type === "multiline")}
                     textAlignVertical={field.multiline ? "top" : "center"}
-                    style={[styles.input, field.multiline && styles.multilineInput]}
+                    style={[
+                      styles.input,
+                      (field.multiline || field.type === "multiline") &&
+                        styles.multilineInput,
+                    ]}
                   />
                 )}
               </View>
@@ -1841,9 +2403,11 @@ export default function App() {
   };
 
   return (
-    <SafeAreaProvider>
       <SafeAreaView style={styles.safeArea} edges={["top"]}>
-        <StatusBar barStyle="dark-content" backgroundColor={COLORS.background} />
+        <StatusBar
+          barStyle={darkMode ? "light-content" : "dark-content"}
+          backgroundColor={COLORS.background}
+        />
       <View style={styles.appHeader}>
         <View>
           <Text style={styles.brand}>PosBunda</Text>
@@ -1855,11 +2419,21 @@ export default function App() {
         <View style={styles.headerActions}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={currentUser ? "Keluar" : "Masuk"}
-            onPress={() => (currentUser ? logout() : setLoginVisible(true))}
+            accessibilityLabel={isAuthenticated ? "Keluar" : "Masuk"}
+            onPress={() => (isAuthenticated ? logout() : setLoginVisible(true))}
             style={styles.headerLoginButton}
           >
-            <Text style={styles.headerLoginText}>{currentUser ? "Keluar" : "Masuk"}</Text>
+            <Text style={styles.headerLoginText}>
+              {isAuthenticated ? "Keluar" : "Masuk"}
+            </Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={darkMode ? "Aktifkan mode siang" : "Aktifkan mode malam"}
+            onPress={() => setDarkMode((current) => !current)}
+            style={styles.themeButton}
+          >
+            <Text style={styles.themeButtonText}>{darkMode ? "☀" : "☾"}</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -1898,9 +2472,12 @@ export default function App() {
           />
         }
       >
-        {tab === "home" && renderHome()}
+        {tab === "home" && (isAuthenticated ? renderDashboard() : renderHome())}
+        {tab === "profile" && !isAuthenticated && renderProfile()}
+        {tab === "contact" && !isAuthenticated && renderContact()}
         {tab === "schedule" && renderSchedule()}
-        {tab === "records" && renderRecords()}
+        {tab === "adminMenu" && isAuthenticated && renderAdminMenu()}
+        {tab === "records" && isAuthenticated && renderRecords()}
         {tab === "kms" && renderKms()}
         {tab === "articles" && renderArticles()}
       </ScrollView>
@@ -1910,25 +2487,31 @@ export default function App() {
           edges={["bottom"]}
         >
           <View style={styles.tabBar}>
-            {TABS.map((item) => {
-              const selected = tab === item.key;
-              return (
-                <Pressable
-                  key={item.key}
-                  onPress={() => setTab(item.key)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  style={styles.tabItem}
-                >
-                  <Text style={[styles.tabIcon, selected && styles.tabSelected]}>
-                    {item.icon}
-                  </Text>
-                  <Text style={[styles.tabLabel, selected && styles.tabSelected]}>
-                    {item.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.tabBarContent}
+            >
+              {(isAuthenticated ? ADMIN_TABS : PUBLIC_TABS).map((item) => {
+                const selected = tab === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    onPress={() => setTab(item.key)}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    style={styles.tabItem}
+                  >
+                    <Text style={[styles.tabIcon, selected && styles.tabSelected]}>
+                      {item.icon}
+                    </Text>
+                    <Text style={[styles.tabLabel, selected && styles.tabSelected]}>
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
           </View>
         </SafeAreaView>
 
@@ -1938,9 +2521,7 @@ export default function App() {
         visible={loginVisible}
         animationType="slide"
         transparent
-        onRequestClose={() => {
-          if (!online || !apiBase) setLoginVisible(false);
-        }}
+        onRequestClose={() => setLoginVisible(false)}
       >
         <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -1959,6 +2540,15 @@ export default function App() {
               ]}
             >
               <View style={styles.sheetHandle} />
+              <Pressable
+                onPress={() => {
+                  setLoginVisible(false);
+                  setLoginPassword("");
+                }}
+                style={styles.loginClose}
+              >
+                <Text style={styles.linkText}>Tutup</Text>
+              </Pressable>
               <Text style={styles.pageTitle}>Masuk PosBunda</Text>
               <Text style={styles.pageSubtitle}>
                 Masuk diperlukan untuk mengirim perubahan dan memuat data dari server.
@@ -1971,7 +2561,7 @@ export default function App() {
                 autoCapitalize="none"
                 autoCorrect={false}
                 placeholder="Username"
-                placeholderTextColor="#98A39A"
+                placeholderTextColor={COLORS.placeholder}
                 style={styles.input}
               />
               <Text style={[styles.inputLabel, styles.passwordLabel]}>Password</Text>
@@ -1981,7 +2571,7 @@ export default function App() {
                 onChangeText={setLoginPassword}
                 secureTextEntry
                 placeholder="Password"
-                placeholderTextColor="#98A39A"
+                placeholderTextColor={COLORS.placeholder}
                 style={styles.input}
               />
               <AppButton
@@ -2044,7 +2634,7 @@ export default function App() {
                 value={urlDraft}
                 onChangeText={setUrlDraft}
                 placeholder={DEFAULT_API_BASE_URL}
-                placeholderTextColor="#98A39A"
+                placeholderTextColor={COLORS.placeholder}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
@@ -2101,11 +2691,11 @@ export default function App() {
         </SafeAreaView>
       </Modal>
       </SafeAreaView>
-    </SafeAreaProvider>
   );
 }
 
-const styles = StyleSheet.create({
+function createStyles(COLORS) {
+  return StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.background },
   tabBarSafeArea: { backgroundColor: COLORS.white },
   appHeader: {
@@ -2128,6 +2718,17 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.greenLight,
   },
   headerLoginText: { color: COLORS.green, fontSize: 12, fontWeight: "800" },
+  themeButton: {
+    width: 42,
+    height: 42,
+    borderRadius: 15,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  themeButtonText: { color: COLORS.green, fontSize: 21, fontWeight: "700" },
   settingsButton: {
     width: 42,
     height: 42,
@@ -2151,14 +2752,87 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: 20, paddingTop: 9, paddingBottom: 30 },
   hero: {
     overflow: "hidden",
-    backgroundColor: COLORS.green,
+    backgroundColor: COLORS.heroBackground,
     borderRadius: 25,
     padding: 23,
     marginBottom: 25,
   },
-  eyebrow: { fontSize: 10, fontWeight: "800", letterSpacing: 1, color: "#6A9E6C" },
+  dashboardWelcome: {
+    borderRadius: 20,
+    padding: 18,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 14,
+  },
+  dashboardTitle: {
+    color: COLORS.ink,
+    fontSize: 28,
+    fontWeight: "800",
+    marginTop: 9,
+  },
+  dashboardSubtitle: {
+    color: COLORS.muted,
+    fontSize: 12,
+    lineHeight: 18,
+    marginTop: 5,
+  },
+  dashboardMetrics: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+    marginBottom: 20,
+  },
+  dashboardMetric: {
+    flexBasis: "47%",
+    flexGrow: 1,
+    minHeight: 119,
+    justifyContent: "center",
+    padding: 15,
+    borderRadius: 18,
+  },
+  dashboardMetricIcon: {
+    color: COLORS.buttonText,
+    fontSize: 20,
+    fontWeight: "700",
+  },
+  dashboardMetricValue: {
+    color: COLORS.buttonText,
+    fontSize: 27,
+    fontWeight: "800",
+    marginTop: 7,
+  },
+  dashboardMetricLabel: {
+    color: COLORS.buttonText,
+    fontSize: 11,
+    fontWeight: "600",
+    marginTop: 1,
+  },
+  dashboardSyncNotice: {
+    padding: 15,
+    borderRadius: 16,
+    backgroundColor: COLORS.greenLight,
+    marginBottom: 19,
+  },
+  dashboardSyncTitle: {
+    color: COLORS.green,
+    fontSize: 13,
+    fontWeight: "800",
+  },
+  dashboardSyncText: {
+    color: COLORS.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 4,
+  },
+  eyebrow: {
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 1,
+    color: COLORS.heroEyebrow,
+  },
   heroTitle: {
-    color: COLORS.white,
+    color: COLORS.heroText,
     fontSize: 31,
     lineHeight: 37,
     fontWeight: "800",
@@ -2166,13 +2840,13 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   heroSubtitle: {
-    color: "#D8E9D8",
+    color: COLORS.heroSubtitle,
     fontSize: 13,
     lineHeight: 19,
     marginTop: 10,
     maxWidth: 245,
   },
-  heroButton: { alignSelf: "flex-start", marginTop: 18, backgroundColor: "#FFFFFF" },
+  heroButton: { alignSelf: "flex-start", marginTop: 18 },
   heroDecor: {
     position: "absolute",
     width: 150,
@@ -2189,7 +2863,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 17,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: COLORS.green,
+    backgroundColor: COLORS.button,
   },
   buttonSecondary: {
     backgroundColor: COLORS.white,
@@ -2197,14 +2871,14 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   buttonDisabled: { opacity: 0.6 },
-  buttonText: { color: COLORS.white, fontSize: 14, fontWeight: "700" },
+  buttonText: { color: COLORS.buttonText, fontSize: 14, fontWeight: "700" },
   buttonTextSecondary: { color: COLORS.ink },
   setupBanner: {
     borderRadius: 18,
     padding: 17,
-    backgroundColor: "#FFF7E9",
+    backgroundColor: COLORS.setupBackground,
     borderWidth: 1,
-    borderColor: "#F3E2C2",
+    borderColor: COLORS.setupBorder,
     marginBottom: 24,
   },
   setupTitle: { fontSize: 15, fontWeight: "800", color: COLORS.ink },
@@ -2241,7 +2915,7 @@ const styles = StyleSheet.create({
     borderColor: COLORS.border,
   },
   quickIcon: { color: COLORS.green, fontSize: 26, fontWeight: "700" },
-  quickIconGold: { color: "#C58628" },
+  quickIconGold: { color: COLORS.gold },
   quickTitle: { color: COLORS.ink, fontSize: 14, fontWeight: "800", marginTop: 10 },
   quickDetail: { color: COLORS.muted, fontSize: 11, lineHeight: 16, marginTop: 4 },
   panel: {
@@ -2306,7 +2980,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     color: COLORS.ink,
     fontSize: 14,
-    backgroundColor: "#FCFDFC",
+    backgroundColor: COLORS.inputBackground,
   },
   privacyNote: { color: COLORS.muted, fontSize: 11, lineHeight: 16, marginTop: 9, marginBottom: 15 },
   spinner: { marginTop: 12 },
@@ -2317,7 +2991,7 @@ const styles = StyleSheet.create({
     marginTop: 14,
   },
   resultError: {
-    backgroundColor: "#FFF1F1",
+    backgroundColor: COLORS.dangerBackground,
     borderRadius: 18,
     padding: 17,
     marginTop: 14,
@@ -2338,24 +3012,30 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 14,
-    backgroundColor: "#FFF5E5",
+    backgroundColor: COLORS.articleIconBackground,
     alignItems: "center",
     justifyContent: "center",
   },
-  articleIconText: { color: "#B97818", fontSize: 21 },
+  articleIconText: { color: COLORS.articleIcon, fontSize: 21 },
   articleContent: { flex: 1 },
   articleCategory: { color: COLORS.green, fontSize: 9, fontWeight: "800", letterSpacing: 0.8, marginBottom: 6 },
   tabBar: {
     minHeight: 67,
-    flexDirection: "row",
     paddingBottom: Platform.OS === "ios" ? 4 : 0,
     backgroundColor: COLORS.white,
     borderTopWidth: 1,
     borderTopColor: COLORS.border,
   },
-  tabItem: { flex: 1, justifyContent: "center", alignItems: "center", gap: 2 },
-  tabIcon: { color: "#89938A", fontSize: 21, fontWeight: "700" },
-  tabLabel: { color: "#89938A", fontSize: 10, fontWeight: "600" },
+  tabBarContent: { flexDirection: "row", flexGrow: 1 },
+  tabItem: {
+    minWidth: 74,
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 2,
+  },
+  tabIcon: { color: COLORS.tabMuted, fontSize: 21, fontWeight: "700" },
+  tabLabel: { color: COLORS.tabMuted, fontSize: 10, fontWeight: "600" },
   tabSelected: { color: COLORS.green },
   syncPanel: {
     padding: 15,
@@ -2377,7 +3057,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   onlineBadge: { color: COLORS.green, backgroundColor: COLORS.greenLight },
-  offlineBadge: { color: COLORS.amber, backgroundColor: "#FFF2D8" },
+  offlineBadge: { color: COLORS.amber, backgroundColor: COLORS.offlineBackground },
   syncActions: { flexDirection: "row", alignItems: "center", gap: 12, marginTop: 12 },
   syncActionButton: { flex: 1 },
   logoutButton: { padding: 10 },
@@ -2390,9 +3070,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 9,
   },
-  recordTypeChipActive: { backgroundColor: COLORS.green, borderColor: COLORS.green },
+  recordTypeChipActive: { backgroundColor: COLORS.button, borderColor: COLORS.button },
   recordTypeText: { color: COLORS.muted, fontSize: 12, fontWeight: "700" },
-  recordTypeTextActive: { color: COLORS.white },
+  recordTypeTextActive: { color: COLORS.buttonText },
   recordsHeading: {
     flexDirection: "row",
     alignItems: "center",
@@ -2452,7 +3132,7 @@ const styles = StyleSheet.create({
   offlineHint: {
     padding: 12,
     borderRadius: 12,
-    backgroundColor: "#FFF2D8",
+    backgroundColor: COLORS.offlineBackground,
     marginBottom: 16,
   },
   offlineHintText: { color: COLORS.amber, fontSize: 12, fontWeight: "700" },
@@ -2495,10 +3175,11 @@ const styles = StyleSheet.create({
     width: 38,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#CAD2CA",
+    backgroundColor: COLORS.handle,
     alignSelf: "center",
     marginBottom: 20,
   },
+  loginClose: { alignSelf: "flex-end", paddingVertical: 8, paddingHorizontal: 2 },
   cancelButton: { marginTop: 9 },
   modalSheetScroll: { flex: 1 },
   modalSheetScrollContent: { flexGrow: 1, justifyContent: "flex-end" },
@@ -2507,4 +3188,5 @@ const styles = StyleSheet.create({
   articleModalContent: { paddingHorizontal: 22, paddingBottom: 32, paddingTop: 12 },
   articleTitle: { color: COLORS.ink, fontSize: 25, lineHeight: 32, fontWeight: "800", marginBottom: 8 },
   articleBody: { color: COLORS.ink, fontSize: 15, lineHeight: 25, marginTop: 25 },
-});
+  });
+}
