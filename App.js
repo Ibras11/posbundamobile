@@ -144,12 +144,23 @@ const HEALTH_RESOURCES = [
   { key: "remaja", label: "Data Remaja", group: "Data Sekolah" },
   { key: "dewasa", label: "Data Dewasa", group: "Pelayanan Kesehatan" },
   { key: "lansia", label: "Data Lansia", group: "Pelayanan Kesehatan" },
+  { key: "pengaturan", label: "Pengaturan Posyandu", group: "Pengaturan Layanan" },
+  { key: "pengaturan_stunting", label: "Pengaturan Stunting", group: "Pengaturan Layanan" },
+  { key: "setting_halaman_depan", label: "Pengaturan Halaman Depan", group: "Konten Website" },
   { key: "ibu", label: "Data Ibu", group: "Pelayanan Kesehatan" },
   { key: "orang_tua", label: "Data Orang Tua", group: "Pelayanan Kesehatan" },
   { key: "imunisasi", label: "Imunisasi", group: "Pelayanan Kesehatan" },
   { key: "pertumbuhan", label: "Pertumbuhan", group: "Pelayanan Kesehatan" },
+  { key: "riwayat_pelayanan", label: "Riwayat Pelayanan", group: "Pelayanan Kesehatan" },
   { key: "jadwal", label: "Jadwal Posyandu", group: "Pelayanan Kesehatan" },
 ];
+
+const PETUGAS_RESTRICTED_RESOURCES = new Set([
+  "pengaturan",
+  "pengaturan_stunting",
+  "setting_halaman_depan",
+  "riwayat_pelayanan",
+]);
 
 const STORAGE_KEY = "posbunda-mobile-offline-v1";
 const SESSION_STORAGE_KEY = "posbunda-mobile-session-v1";
@@ -200,6 +211,124 @@ const RECORD_TYPES = [
       { key: "lp", label: "Lingkar perut (cm)", type: "number" },
       { key: "lla", label: "LiLA (cm)", type: "number" },
       { key: "tb_u", label: "Tinggi menurut umur" },
+      { key: "tbc", label: "Skrining TBC" },
+      { key: "alamat", label: "Alamat", multiline: true },
+      { key: "keterangan", label: "Keterangan", multiline: true },
+    ],
+  },
+  {
+    key: "sekolah",
+    label: "Sekolah",
+    fields: [
+      { key: "nama", label: "Nama lengkap", required: true },
+      { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 16 },
+      {
+        key: "jenjang_sekolah",
+        label: "Jenjang",
+        type: "select",
+        required: true,
+        options: ["SD", "SMP", "SMA"],
+      },
+      {
+        key: "jenis_kelamin",
+        label: "Jenis kelamin",
+        type: "select",
+        options: [
+          { label: "Laki-laki", value: "L" },
+          { label: "Perempuan", value: "P" },
+        ],
+      },
+      { key: "tgl_lahir", label: "Tanggal lahir", type: "date" },
+      { key: "tb", label: "Tinggi badan (cm)", type: "number" },
+      { key: "bb", label: "Berat badan (kg)", type: "number" },
+      { key: "tensi", label: "Tekanan darah" },
+      { key: "lp", label: "Lingkar perut (cm)", type: "number" },
+      { key: "lla", label: "LiLA (cm)", type: "number" },
+      { key: "tbc", label: "Skrining TBC" },
+      { key: "alamat", label: "Alamat", multiline: true },
+      { key: "keterangan", label: "Keterangan", multiline: true },
+    ],
+  },
+  {
+    key: "remaja",
+    label: "Remaja",
+    fields: [
+      { key: "nama", label: "Nama lengkap", required: true },
+      { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 16 },
+      {
+        key: "jenis_kelamin",
+        label: "Jenis kelamin",
+        type: "select",
+        options: [
+          { label: "Laki-laki", value: "L" },
+          { label: "Perempuan", value: "P" },
+        ],
+      },
+      { key: "tgl_lahir", label: "Tanggal lahir", type: "date", required: true },
+      { key: "tb", label: "Tinggi badan (cm)", type: "number" },
+      { key: "bb", label: "Berat badan (kg)", type: "number" },
+      { key: "tensi", label: "Tekanan darah" },
+      { key: "lp", label: "Lingkar perut (cm)", type: "number" },
+      { key: "lla", label: "LiLA (cm)", type: "number" },
+      { key: "tb_u", label: "Tinggi menurut umur" },
+      { key: "tbc", label: "Skrining TBC" },
+      { key: "alamat", label: "Alamat", multiline: true },
+      { key: "keterangan", label: "Keterangan", multiline: true },
+    ],
+  },
+  {
+    key: "dewasa",
+    label: "Dewasa",
+    fields: [
+      { key: "nama", label: "Nama lengkap", required: true },
+      { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 16 },
+      {
+        key: "jenis_kelamin",
+        label: "Jenis kelamin",
+        type: "select",
+        options: [
+          { label: "Laki-laki", value: "L" },
+          { label: "Perempuan", value: "P" },
+        ],
+      },
+      { key: "tgl_lahir", label: "Tanggal lahir", type: "date", required: true },
+      { key: "tb", label: "Tinggi badan (cm)", type: "number" },
+      { key: "bb", label: "Berat badan (kg)", type: "number" },
+      { key: "tensi", label: "Tekanan darah" },
+      { key: "lp", label: "Lingkar perut (cm)", type: "number" },
+      { key: "lila", label: "LiLA (cm)", type: "number" },
+      { key: "gula_darah", label: "Gula darah (mg/dL)", type: "number" },
+      { key: "asam_urat", label: "Asam urat (mg/dL)", type: "number" },
+      { key: "tbc", label: "Skrining TBC" },
+      { key: "alamat", label: "Alamat", multiline: true },
+      { key: "keterangan", label: "Keterangan", multiline: true },
+    ],
+  },
+  {
+    key: "lansia",
+    label: "Lansia",
+    fields: [
+      { key: "nama", label: "Nama lengkap", required: true },
+      { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 30 },
+      {
+        key: "jenis_kelamin",
+        label: "Jenis kelamin",
+        type: "select",
+        options: [
+          { label: "Laki-laki", value: "L" },
+          { label: "Perempuan", value: "P" },
+        ],
+      },
+      { key: "tgl_lahir", label: "Tanggal lahir", type: "date" },
+      { key: "usia", label: "Usia", type: "number" },
+      { key: "tb", label: "Tinggi badan (cm)", type: "number" },
+      { key: "bb", label: "Berat badan (kg)", type: "number" },
+      { key: "tensi", label: "Tekanan darah" },
+      { key: "lp", label: "Lingkar perut (cm)", type: "number" },
+      { key: "lila", label: "LiLA (cm)", type: "number" },
+      { key: "gula_darah", label: "Gula darah (mg/dL)", type: "number" },
+      { key: "asam_urat", label: "Asam urat (mg/dL)", type: "number" },
+      { key: "kolesterol", label: "Kolesterol (mg/dL)", type: "number" },
       { key: "tbc", label: "Skrining TBC" },
       { key: "alamat", label: "Alamat", multiline: true },
       { key: "keterangan", label: "Keterangan", multiline: true },
@@ -319,28 +448,59 @@ const EMPTY_RECORDS = {
   remaja: [],
   dewasa: [],
   lansia: [],
+  pengaturan: [],
+  pengaturan_stunting: [],
+  setting_halaman_depan: [],
   pertumbuhan: [],
+  riwayat_pelayanan: [],
   imunisasi: [],
   ibu: [],
   jadwal: [],
 };
 
 function normalizeResourceSchema(resource, definition) {
-  if (!definition || !Array.isArray(definition.fields)) {
+  const rawFields = Array.isArray(definition)
+    ? definition
+    : [definition?.fields, definition?.columns, definition?.schema].find(
+        Array.isArray,
+      );
+  if (!Array.isArray(rawFields)) {
     throw new Error(`Metadata kolom untuk ${resource} tidak valid.`);
   }
 
   const resourceInfo = HEALTH_RESOURCES.find((item) => item.key === resource);
-  const fields = definition.fields
-    .filter((field) => !field.readOnly && !field.generated)
+  const fields = rawFields
+    .filter(
+      (field) =>
+        field &&
+        (typeof field === "string" ||
+          (!field.readOnly &&
+            !field.generated &&
+            !String(field.Extra || "").toLowerCase().includes("auto_increment"))),
+    )
     .map((field) => {
-      const key = field.name || field.key;
+      const key =
+        typeof field === "string"
+          ? field
+          : field.name ||
+            field.key ||
+            field.Field ||
+            field.field ||
+            field.column_name ||
+            field.COLUMN_NAME;
       if (typeof key !== "string" || !key) {
         throw new Error(`Metadata ${resource} memiliki kolom tanpa nama.`);
       }
 
-      const rawType = String(field.type || "text").toLowerCase();
-      const label = field.label || key.replace(/_/g, " ");
+      const fieldInfo = typeof field === "string" ? { name: field } : field;
+      const rawType = String(
+        fieldInfo.type ||
+          fieldInfo.Type ||
+          fieldInfo.data_type ||
+          fieldInfo.DATA_TYPE ||
+          "text",
+      ).toLowerCase();
+      const label = fieldInfo.label || fieldInfo.Label || key.replace(/_/g, " ");
       const descriptor = `${key} ${label}`.toLowerCase();
       let type =
         /^(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|number)(\(|$)/.test(
@@ -349,23 +509,24 @@ function normalizeResourceSchema(resource, definition) {
           ? "number"
           : ["date", "datetime", "timestamp"].includes(rawType)
             ? "date"
-            : ["enum", "select", "boolean"].includes(rawType)
+            : /^(enum|set)\b/.test(rawType) ||
+                ["select", "boolean"].includes(rawType)
               ? "select"
               : ["textarea", "multiline"].includes(rawType)
                 ? "multiline"
-                : field.relation === "balita"
+                : fieldInfo.relation === "balita"
                   ? "child"
                   : "text";
       if (isBirthDateField({ key, label })) type = "date";
       if (
-        /(^|[\s_])(usia|umur)(?=$|[\s_(])/i.test(descriptor) &&
-        !/(kehamilan|kandungan)/i.test(descriptor)
+        resource !== "lansia" &&
+        ["usia", "umur"].includes(key.toLowerCase())
       ) {
         type = "age";
       }
 
-      let options = Array.isArray(field.options || field.enumValues)
-        ? field.options || field.enumValues
+      let options = Array.isArray(fieldInfo.options || fieldInfo.enumValues)
+        ? fieldInfo.options || fieldInfo.enumValues
         : rawType === "boolean"
           ? [
               { label: "Ya", value: true },
@@ -399,14 +560,16 @@ function normalizeResourceSchema(resource, definition) {
             : label;
 
       return {
-        ...field,
+        ...fieldInfo,
         key,
         name: key,
         label: normalizedLabel,
         type,
-        required: Boolean(field.required),
+        required:
+          Boolean(fieldInfo.required) ||
+          String(fieldInfo.Null || "").toUpperCase() === "NO",
         options,
-        multiline: type === "multiline" || Boolean(field.multiline),
+        multiline: type === "multiline" || Boolean(fieldInfo.multiline),
       };
     })
     .filter((field) => {
@@ -442,7 +605,10 @@ function normalizeResourceSchema(resource, definition) {
 
   return {
     key: resource,
-    label: definition.label || resourceInfo?.label || resource,
+    label:
+      (!Array.isArray(definition) && definition.label) ||
+      resourceInfo?.label ||
+      resource,
     fields,
   };
 }
@@ -1199,20 +1365,56 @@ function PosBundaApp({ darkMode, setDarkMode }) {
 
     setLoading(true);
     setLoadError("");
-    const resource = tab === "articles" ? "artikel" : "jadwal";
-    try {
-      const result = getResponseData(await getJson(apiUrl(`/api/${resource}`)));
-      if (!Array.isArray(result)) {
-        throw new Error(`Format data ${resource} tidak sesuai.`);
+    const resources =
+      tab === "home"
+        ? ["jadwal", "artikel", "pengaturan", "setting_halaman_depan"]
+        : [tab === "articles" ? "artikel" : "jadwal"];
+    const results = await Promise.allSettled(
+      resources.map((resource) =>
+        getJson(apiUrl(`/api/${getApiTable(resource)}`), {
+          headers: sessionTokenRef.current
+            ? { Authorization: `Bearer ${sessionTokenRef.current}` }
+            : {},
+        }),
+      ),
+    );
+    const errors = [];
+    const nextRecords = { ...recordsRef.current };
+    results.forEach((result, index) => {
+      const resource = resources[index];
+      if (result.status !== "fulfilled") {
+        errors.push(
+          result.reason?.message || `Gagal memuat data ${resource}.`,
+        );
+        return;
       }
-      if (resource === "artikel") setArticles(result);
-      else setSchedule(result);
-      setLoadError("");
-    } catch (error) {
-      setLoadError(error?.message || `Gagal memuat data ${resource}.`);
+      try {
+        const rows = getResponseData(result.value);
+        if (!Array.isArray(rows)) {
+          throw new Error(`Format data ${resource} tidak sesuai.`);
+        }
+        if (resource === "artikel") setArticles(rows);
+        else if (resource === "jadwal") setSchedule(rows);
+        else {
+          nextRecords[resource] = decodeServerRows(
+            resource,
+            rows,
+            nextRecords,
+          );
+        }
+      } catch (error) {
+        errors.push(error?.message || `Gagal memuat data ${resource}.`);
+      }
+    });
+    if (
+      resources.includes("setting_halaman_depan") ||
+      resources.includes("pengaturan")
+    ) {
+      replaceRecords(nextRecords);
     }
+    setLoadError(errors.join(" "));
     setLoading(false);
-  }, [apiBase, apiUrl, online, tab]);
+  }, [apiBase, apiUrl, online, replaceRecords, tab]);
 
   const loadProtectedRecords = useCallback(async () => {
     if (!apiBase || !online || !currentUser || !sessionVerified) return;
@@ -1270,6 +1472,58 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     recordType,
     replaceRecords,
     resourceSchemas,
+    sessionVerified,
+  ]);
+
+  const loadAllProtectedRecords = useCallback(async () => {
+    if (!apiBase || !online || !currentUser || !sessionVerified) return;
+    const resources = HEALTH_RESOURCES.map((resource) => resource.key).filter(
+      (resource) =>
+        (currentUser.role !== "petugas_posyandu" &&
+          currentUser.role !== "petugas") ||
+        !PETUGAS_RESTRICTED_RESOURCES.has(resource),
+    );
+    const results = await Promise.allSettled(
+      resources.map((resource) =>
+        getJson(apiUrl(`/api/${getApiTable(resource)}`), {
+          headers: sessionTokenRef.current
+            ? { Authorization: `Bearer ${sessionTokenRef.current}` }
+            : {},
+        }),
+      ),
+    );
+    const next = { ...recordsRef.current };
+    const failed = [];
+    let sessionExpired = false;
+    results.forEach((result, index) => {
+      const resource = resources[index];
+      if (result.status !== "fulfilled") {
+        if (result.reason?.status === 401) sessionExpired = true;
+        failed.push(
+          `${resource}: ${result.reason?.message || "gagal dibaca dari server."}`,
+        );
+        return;
+      }
+      try {
+        const rows = getResponseData(result.value);
+        if (!Array.isArray(rows)) {
+          throw new Error(`Format data ${resource} dari server tidak sesuai.`);
+        }
+        next[resource] = decodeServerRows(resource, rows, next);
+      } catch (error) {
+        failed.push(`${resource}: ${error?.message || "format data tidak sesuai."}`);
+      }
+    });
+    replaceRecords(next);
+    setSyncError(failed.join(" "));
+    if (sessionExpired) await clearStoredSession();
+  }, [
+    apiBase,
+    apiUrl,
+    clearStoredSession,
+    currentUser,
+    online,
+    replaceRecords,
     sessionVerified,
   ]);
 
@@ -1669,6 +1923,11 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   ]);
 
   useEffect(() => {
+    if (!currentUser || !online || !sessionVerified) return;
+    loadAllProtectedRecords();
+  }, [currentUser, loadAllProtectedRecords, online, sessionVerified]);
+
+  useEffect(() => {
     if (tab === "home" && currentUser && online && sessionVerified) {
       loadDashboardSummary();
     }
@@ -1708,63 +1967,100 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     setLoginLoading(true);
     setLoginError("");
     const loginStartedAt = Date.now();
+    const loginBody = JSON.stringify({
+      username: loginUsername.trim(),
+      password: loginPassword,
+    });
     try {
       const loginEndpoint =
         loginRole === "petugas" ? "/api/login-petugas" : "/api/login";
-      const response = await getJson(apiUrl(loginEndpoint), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          username: loginUsername.trim(),
-          password: loginPassword,
-        }),
-      });
+      let response;
+      try {
+        response = await getJson(apiUrl(loginEndpoint), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Client-Platform": "mobile",
+          },
+          body: loginBody,
+        });
+      } catch (error) {
+        if (
+          loginRole !== "petugas" ||
+          ![404, 405].includes(error?.status)
+        ) {
+          throw error;
+        }
+        response = await getJson(apiUrl("/api/login"), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Client-Platform": "mobile",
+          },
+          body: loginBody,
+        });
+      }
       const result = getResponseData(response);
       if (result?.success === false) {
         throw new Error(result?.message || result?.error || "Login ditolak server.");
       }
-      const user = result?.user || (result?.id ? result : null);
+      const user =
+        result?.user ||
+        result?.petugas ||
+        result?.account ||
+        (result?.id ? result : null);
       if (!user || typeof user !== "object") {
         throw new Error("Respons login tidak memuat data pengguna yang valid.");
       }
+      const returnedRole = String(user.role || "").toLowerCase();
+      const normalizedUser = {
+        ...user,
+        role:
+          ["petugas", "staff", "kader"].includes(returnedRole)
+            ? "petugas_posyandu"
+            : user.role ||
+              (loginRole === "petugas" ? "petugas_posyandu" : "admin"),
+      };
 
-      const serverExpiryTime = getSessionExpiryTime(result.expires_at);
+      const token = result.token || result.access_token;
+      const expiryValue =
+        result.expires_at || result.token_expires_at || result.expiry;
+      const serverExpiryTime =
+        getSessionExpiryTime(expiryValue) ||
+        (Number.isFinite(Number(result.expires_in)) && Number(result.expires_in) > 0
+          ? loginStartedAt + Number(result.expires_in) * 1000
+          : Number.NaN);
       const effectiveExpiryTime = Number.isFinite(serverExpiryTime)
         ? Math.min(serverExpiryTime, loginStartedAt + SESSION_MAX_AGE_MS)
         : Number.NaN;
       const expiresAt = Number.isFinite(effectiveExpiryTime)
         ? new Date(effectiveExpiryTime).toISOString()
         : null;
-      const hasValidToken =
-        typeof result.token === "string" &&
-        result.token &&
-        typeof result.expires_at === "string" &&
-        !isSessionExpired(result.expires_at) &&
+      const hasUsableSession =
+        typeof token === "string" &&
+        Boolean(token) &&
+        Number.isFinite(effectiveExpiryTime) &&
+        !isSessionExpired(new Date(effectiveExpiryTime).toISOString()) &&
         typeof expiresAt === "string" &&
         !isSessionExpired(expiresAt);
-      if (hasValidToken) {
+      if (hasUsableSession) {
         await SecureStore.setItemAsync(
           SESSION_STORAGE_KEY,
           JSON.stringify({
-            token: result.token,
+            token,
             expiresAt,
-            user: {
-              id: user.id,
-              username: user.username,
-              nama_lengkap: user.nama_lengkap,
-              role: user.role,
-            },
+            user: normalizedUser,
           }),
         );
-        sessionTokenRef.current = result.token;
+        sessionTokenRef.current = token;
         sessionExpiresAtRef.current = expiresAt;
       } else {
         sessionTokenRef.current = null;
         sessionExpiresAtRef.current = null;
         await SecureStore.deleteItemAsync(SESSION_STORAGE_KEY);
       }
-      setHasSessionToken(Boolean(hasValidToken));
-      setCurrentUser(user);
+      setHasSessionToken(Boolean(hasUsableSession));
+      setCurrentUser(normalizedUser);
       setSessionVerified(true);
       setLoginPassword("");
       setLoginVisible(false);
@@ -2308,9 +2604,9 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     setSettingsVisible(true);
   };
 
-  const callPosBunda = async () => {
+  const callPosBunda = async (phone = POSBUNDA_PHONE) => {
     try {
-      await Linking.openURL(`tel:${POSBUNDA_PHONE.replace(/\D/g, "")}`);
+      await Linking.openURL(`tel:${String(phone).replace(/\D/g, "")}`);
     } catch (error) {
       console.error("Gagal membuka aplikasi telepon", error);
       Alert.alert(
@@ -2582,11 +2878,24 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     );
   };
 
+  const landingSettings = (records.setting_halaman_depan || []).filter(
+    (row) => row._syncState !== "pending_delete",
+  );
+  const landingManagement = landingSettings.filter(
+    (row) => row.tipe === "kepengurusan" && String(row.nama || "").trim(),
+  );
+  const emergencyContact = landingSettings.find(
+    (row) => row.tipe === "kontak_darurat",
+  );
+  const contactSettings = records.pengaturan?.[0] || {};
+
   const renderHome = () => (
     <>
       <View style={styles.hero}>
         <Text style={styles.eyebrow}>POSYANDU NUSA INDAH · DESA PEDAWANG</Text>
-        <Text style={styles.heroTitle}>Cegah Stunting,{"\n"}Sehat tumbuh,{"\n"}bahagia bersama.</Text>
+        <Text style={styles.heroTitle}>
+          Cegah Stunting,{"\n"}Sehat tumbuh,{"\n"}bahagia bersama.
+        </Text>
         <Text style={styles.heroSubtitle}>
           Informasi layanan Posbunda dalam genggaman Telepon Pintar.
         </Text>
@@ -2639,6 +2948,20 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           <Text style={styles.quickDetail}>Lokasi dan jam pelayanan</Text>
         </Pressable>
       </View>
+
+      {landingManagement.length ? (
+        <>
+          <SectionTitle title="Kepengurusan Posyandu" />
+          {landingManagement.map((member) => (
+            <View key={member.id || member.jabatan} style={styles.panel}>
+              <Text style={styles.sectionTitle}>
+                {member.jabatan || "Pengurus Posyandu"}
+              </Text>
+              <Text style={styles.cardDescription}>{member.nama}</Text>
+            </View>
+          ))}
+        </>
+      ) : null}
 
       <SectionTitle
         title="Jadwal terdekat"
@@ -2715,16 +3038,33 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       <View style={styles.panel}>
         <Text style={styles.sectionTitle}>Lokasi pelayanan</Text>
         <Text style={styles.cardDescription}>
-          Balai Desa Pedawang, Kecamatan Karanganyar.
+          {contactSettings.alamat || "Balai Desa Pedawang, Kecamatan Karanganyar."}
         </Text>
       </View>
       <View style={styles.panel}>
         <Text style={styles.sectionTitle}>Jam pelayanan</Text>
-        <Text style={styles.cardDescription}>Senin–Jumat, pukul 08.00–12.00 WIB.</Text>
+        <Text style={styles.cardDescription}>
+          {contactSettings.jam_pelayanan || "Senin–Jumat, pukul 08.00–12.00 WIB."}
+        </Text>
       </View>
-      <Pressable onPress={callPosBunda} style={styles.panel}>
-        <Text style={styles.sectionTitle}>Telepon / WhatsApp</Text>
-        <Text style={styles.cardDescription}>{POSBUNDA_PHONE}</Text>
+      <Pressable
+        onPress={() =>
+          callPosBunda(
+            emergencyContact?.kontak_hp ||
+              contactSettings.no_wa ||
+              POSBUNDA_PHONE,
+          )
+        }
+        style={styles.panel}
+      >
+        <Text style={styles.sectionTitle}>
+          {emergencyContact?.kontak_nama || "Telepon / WhatsApp"}
+        </Text>
+        <Text style={styles.cardDescription}>
+          {emergencyContact?.kontak_hp ||
+            contactSettings.no_wa ||
+            POSBUNDA_PHONE}
+        </Text>
         <Text style={styles.linkText}>Hubungi Posyandu →</Text>
       </Pressable>
       <Text style={styles.privacyNote}>
@@ -2850,7 +3190,12 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   );
 
   const renderAdminMenu = () => {
-    const groups = [...new Set(HEALTH_RESOURCES.map((item) => item.group))];
+    const availableResources = HEALTH_RESOURCES.filter(
+      (item) =>
+        currentUser?.role !== "petugas_posyandu" ||
+        !PETUGAS_RESTRICTED_RESOURCES.has(item.key),
+    );
+    const groups = [...new Set(availableResources.map((item) => item.group))];
     return (
       <>
         <View style={styles.crudWelcome}>
@@ -2921,7 +3266,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           <View key={group} style={styles.crudMenuGroup}>
             <Text style={styles.crudGroupTitle}>{group}</Text>
             <View style={styles.crudMenuList}>
-              {HEALTH_RESOURCES.filter((item) => item.group === group).map((item) => (
+              {availableResources.filter((item) => item.group === group).map((item) => (
                 <Pressable
                   key={item.key}
                   onPress={() => selectHealthResource(item.key)}
@@ -2965,6 +3310,11 @@ function PosBundaApp({ darkMode, setDarkMode }) {
               getChildNutritionStatus(row, records) === balitaStatusFilter,
           )
         : allRecords;
+    const availableResources = HEALTH_RESOURCES.filter(
+      (item) =>
+        currentUser?.role !== "petugas_posyandu" ||
+        !PETUGAS_RESTRICTED_RESOURCES.has(item.key),
+    );
     const schemaMessage =
       schemaErrors[recordType] ||
       (config.fields.length === 0
@@ -3068,7 +3418,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.recordTypeRow}
         >
-          {HEALTH_RESOURCES.map((item) => (
+          {availableResources.map((item) => (
             <Pressable
               key={item.key}
               onPress={() => setRecordType(item.key)}
