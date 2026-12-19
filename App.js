@@ -1709,7 +1709,9 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     setLoginError("");
     const loginStartedAt = Date.now();
     try {
-      const response = await getJson(apiUrl("/api/login"), {
+      const loginEndpoint =
+        loginRole === "petugas" ? "/api/login-petugas" : "/api/login";
+      const response = await getJson(apiUrl(loginEndpoint), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
