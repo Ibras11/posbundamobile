@@ -173,6 +173,7 @@ const RECORD_TYPES = [
     key: "balita",
     label: "Balita",
     fields: [
+      { key: "namaIbu", label: "Nama orang tua" },
       { key: "nama", label: "Nama balita", required: true },
       { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 16 },
       {
@@ -185,7 +186,7 @@ const RECORD_TYPES = [
         ],
       },
       { key: "tglLahir", label: "Tanggal lahir (YYYY-MM-DD)", type: "date" },
-      { key: "namaIbu", label: "Nama orang tua" },
+      { key: "umur", label: "Usia", type: "age" },
       { key: "alamat", label: "Alamat", multiline: true },
     ],
   },
@@ -210,7 +211,12 @@ const RECORD_TYPES = [
       { key: "tensi", label: "Tekanan darah" },
       { key: "lp", label: "Lingkar perut (cm)", type: "number" },
       { key: "lla", label: "LiLA (cm)", type: "number" },
-      { key: "tb_u", label: "Tinggi menurut umur" },
+      {
+        key: "tb_u",
+        label: "TB/U",
+        type: "select",
+        options: ["Normal", "Pendek", "Sangat Pendek", "Tinggi"],
+      },
       { key: "tbc", label: "Skrining TBC" },
       { key: "alamat", label: "Alamat", multiline: true },
       { key: "keterangan", label: "Keterangan", multiline: true },
@@ -255,6 +261,7 @@ const RECORD_TYPES = [
     fields: [
       { key: "nama", label: "Nama lengkap", required: true },
       { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 16 },
+      { key: "alamat", label: "Alamat", multiline: true },
       {
         key: "jenis_kelamin",
         label: "Jenis kelamin",
@@ -265,14 +272,19 @@ const RECORD_TYPES = [
         ],
       },
       { key: "tgl_lahir", label: "Tanggal lahir", type: "date", required: true },
-      { key: "tb", label: "Tinggi badan (cm)", type: "number" },
+      { key: "usia", label: "Usia", type: "age" },
+      { key: "tb", label: "TB (cm)", type: "number" },
       { key: "bb", label: "Berat badan (kg)", type: "number" },
       { key: "tensi", label: "Tekanan darah" },
-      { key: "lp", label: "Lingkar perut (cm)", type: "number" },
       { key: "lla", label: "LiLA (cm)", type: "number" },
-      { key: "tb_u", label: "Tinggi menurut umur" },
+      { key: "lp", label: "Lingkar perut (cm)", type: "number" },
+      {
+        key: "tb_u",
+        label: "TB/U",
+        type: "select",
+        options: ["Normal", "Pendek", "Sangat Pendek", "Tinggi"],
+      },
       { key: "tbc", label: "Skrining TBC" },
-      { key: "alamat", label: "Alamat", multiline: true },
       { key: "keterangan", label: "Keterangan", multiline: true },
     ],
   },
@@ -280,8 +292,10 @@ const RECORD_TYPES = [
     key: "dewasa",
     label: "Dewasa",
     fields: [
-      { key: "nama", label: "Nama lengkap", required: true },
+      { key: "nama", label: "Nama", required: true },
       { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 16 },
+      { key: "tgl_lahir", label: "Tanggal lahir", type: "date", required: true },
+      { key: "usia", label: "Usia", type: "age" },
       {
         key: "jenis_kelamin",
         label: "Jenis kelamin",
@@ -291,15 +305,20 @@ const RECORD_TYPES = [
           { label: "Perempuan", value: "P" },
         ],
       },
-      { key: "tgl_lahir", label: "Tanggal lahir", type: "date", required: true },
-      { key: "tb", label: "Tinggi badan (cm)", type: "number" },
-      { key: "bb", label: "Berat badan (kg)", type: "number" },
-      { key: "tensi", label: "Tekanan darah" },
-      { key: "lp", label: "Lingkar perut (cm)", type: "number" },
+      { key: "bb", label: "BB (kg)", type: "number" },
+      { key: "tb", label: "TB (cm)", type: "number" },
       { key: "lila", label: "LiLA (cm)", type: "number" },
+      { key: "lp", label: "Lingkar perut (cm)", type: "number" },
+      { key: "tensi", label: "Tensi" },
       { key: "gula_darah", label: "Gula darah (mg/dL)", type: "number" },
       { key: "asam_urat", label: "Asam urat (mg/dL)", type: "number" },
-      { key: "tbc", label: "Skrining TBC" },
+      { key: "kolesterol", label: "Kolesterol (mg/dL)", type: "number" },
+      {
+        key: "tbc",
+        label: "TBC",
+        type: "select",
+        options: ["Negatif", "Positif", "Suspek"],
+      },
       { key: "alamat", label: "Alamat", multiline: true },
       { key: "keterangan", label: "Keterangan", multiline: true },
     ],
@@ -400,12 +419,13 @@ const RECORD_TYPES = [
       { key: "nik", label: "NIK", keyboardType: "number-pad", maxLength: 16 },
       { key: "alamat", label: "Alamat", multiline: true },
       { key: "tgl_lahir", label: "Tanggal lahir (YYYY-MM-DD)", type: "date" },
+      { key: "usia", label: "Usia", type: "age" },
       {
         key: "status",
         label: "Status",
         type: "select",
         required: true,
-        options: ["Hamil", "Menyusui", "Nifas"],
+        options: ["Hamil", "Nifas", "Menyusui"],
       },
       { key: "hpht", label: "HPHT (YYYY-MM-DD)", type: "date" },
       { key: "noHp", label: "Nomor HP", keyboardType: "phone-pad" },
@@ -458,6 +478,78 @@ const EMPTY_RECORDS = {
   jadwal: [],
 };
 
+const RESOURCE_FIELD_ORDER = {
+  balita: [
+    "user_mobile_id",
+    "namaIbu",
+    "nama_orang_tua",
+    "nama",
+    "nik",
+    "jenisKelamin",
+    "jenis_kelamin",
+    "tglLahir",
+    "tgl_lahir",
+    "umur",
+    "alamat",
+  ],
+  remaja: [
+    "nama",
+    "nik",
+    "alamat",
+    "jenis_kelamin",
+    "tgl_lahir",
+    "usia",
+    "tb",
+    "bb",
+    "tensi",
+    "lla",
+    "lila",
+    "lp",
+    "tb_u",
+    "tbc",
+    "keterangan",
+  ],
+  dewasa: [
+    "nama",
+    "nik",
+    "tgl_lahir",
+    "usia",
+    "jenis_kelamin",
+    "bb",
+    "tb",
+    "lila",
+    "lp",
+    "tensi",
+    "gula_darah",
+    "asam_urat",
+    "kolesterol",
+    "tbc",
+    "alamat",
+    "keterangan",
+  ],
+  ibu: [
+    "nama",
+    "nik",
+    "alamat",
+    "tgl_lahir",
+    "usia",
+    "status",
+    "hpht",
+    "noHp",
+    "bb",
+    "tb",
+    "lila",
+    "lp",
+    "tfu",
+    "tensi",
+    "gula_darah",
+    "asam_urat",
+    "kolesterol",
+    "tbc",
+    "obat_obatan",
+  ],
+};
+
 function normalizeResourceSchema(resource, definition) {
   const rawFields = Array.isArray(definition)
     ? definition
@@ -468,6 +560,17 @@ function normalizeResourceSchema(resource, definition) {
     throw new Error(`Metadata kolom untuk ${resource} tidak valid.`);
   }
 
+  const hasUserMobileParentField = rawFields.some((field) => {
+    if (typeof field === "string") return field === "user_mobile_id";
+    return (
+      field?.name ||
+      field?.key ||
+      field?.Field ||
+      field?.field ||
+      field?.column_name ||
+      field?.COLUMN_NAME
+    ) === "user_mobile_id";
+  });
   const resourceInfo = HEALTH_RESOURCES.find((item) => item.key === resource);
   const fields = rawFields
     .filter(
@@ -502,21 +605,25 @@ function normalizeResourceSchema(resource, definition) {
       ).toLowerCase();
       const label = fieldInfo.label || fieldInfo.Label || key.replace(/_/g, " ");
       const descriptor = `${key} ${label}`.toLowerCase();
-      let type =
+      let type = "text";
+      if (fieldInfo.relation === "balita") {
+        type = "child";
+      } else if (
         /^(tinyint|smallint|mediumint|int|integer|bigint|decimal|numeric|float|double|number)(\(|$)/.test(
           rawType,
         )
-          ? "number"
-          : ["date", "datetime", "timestamp"].includes(rawType)
-            ? "date"
-            : /^(enum|set)\b/.test(rawType) ||
-                ["select", "boolean"].includes(rawType)
-              ? "select"
-              : ["textarea", "multiline"].includes(rawType)
-                ? "multiline"
-                : fieldInfo.relation === "balita"
-                  ? "child"
-                  : "text";
+      ) {
+        type = "number";
+      } else if (["date", "datetime", "timestamp"].includes(rawType)) {
+        type = "date";
+      } else if (
+        /^(enum|set)\b/.test(rawType) ||
+        ["select", "boolean"].includes(rawType)
+      ) {
+        type = "select";
+      } else if (["textarea", "multiline"].includes(rawType)) {
+        type = "multiline";
+      }
       if (isBirthDateField({ key, label })) type = "date";
       if (
         resource !== "lansia" &&
@@ -540,6 +647,10 @@ function normalizeResourceSchema(resource, definition) {
         }
         if (options.length) type = "select";
       }
+      if (/tb[_\s/-]*u|tinggi.*umur/.test(descriptor)) {
+        type = "select";
+        options = ["Normal", "Pendek", "Sangat Pendek", "Tinggi"];
+      }
       if (/jenis.?kelamin|gender/.test(descriptor)) {
         type = "select";
         options = [
@@ -553,11 +664,20 @@ function normalizeResourceSchema(resource, definition) {
       }
 
       const normalizedLabel =
-        /(^|[^a-z])lp([^a-z]|$)/i.test(`${key} ${label}`)
-          ? "Lingkar perut"
-          : /(^|[^a-z])(lla|lila)([^a-z]|$)/i.test(`${key} ${label}`)
-            ? "Lingkar lengan"
-            : label;
+        resource === "balita" &&
+        ["user_mobile_id", "namaIbu", "nama_orang_tua"].includes(key)
+          ? "Nama orang tua"
+          : type === "child"
+            ? "Nama balita"
+            : resource === "imunisasi" && key === "jenis"
+              ? "Jenis vaksin"
+              : /tb[_\s/-]*u|tinggi.*umur/i.test(descriptor)
+                ? "TB/U"
+                : /(^|[^a-z])lp([^a-z]|$)/i.test(`${key} ${label}`)
+                  ? "Lingkar perut"
+                  : /(^|[^a-z])(lla|lila)([^a-z]|$)/i.test(`${key} ${label}`)
+                    ? "LiLA"
+                    : label;
 
       return {
         ...fieldInfo,
@@ -593,11 +713,38 @@ function normalizeResourceSchema(resource, definition) {
       ) {
         return false;
       }
+      if (
+        resource === "balita" &&
+        normalizedKey === "namaibu" &&
+        hasUserMobileParentField
+      ) {
+        return false;
+      }
+      if (
+        ["imunisasi", "pertumbuhan"].includes(resource) &&
+        normalizedKey === "namabalita"
+      ) {
+        return false;
+      }
       return !(
         ["praremaja", "remaja"].includes(resource) &&
         (normalizedKey === "tfu" || /\btfu\b/i.test(field.label))
       );
     });
+
+  const preferredOrder = RESOURCE_FIELD_ORDER[resource];
+  if (preferredOrder) {
+    const positions = new Map(
+      preferredOrder.map((key, index) => [key.toLowerCase(), index]),
+    );
+    fields.sort((left, right) => {
+      const leftPosition = positions.get(left.key.toLowerCase());
+      const rightPosition = positions.get(right.key.toLowerCase());
+      if (leftPosition === undefined) return rightPosition === undefined ? 0 : 1;
+      if (rightPosition === undefined) return -1;
+      return leftPosition - rightPosition;
+    });
+  }
 
   if (fields.length === 0) {
     throw new Error(`Metadata ${resource} tidak memiliki kolom yang dapat diisi.`);
@@ -621,10 +768,11 @@ function isBirthDateField(field) {
 
 function isParentField(resource, field) {
   return (
-    ["balita", "tk_paud"].includes(resource) &&
-    /orang[\s_-]*tua|nama[\s_-]*ibu/i.test(
+    resource === "balita" &&
+    (/user_mobile_id/i.test(field.key || field.name || "") ||
+      /orang[\s_-]*tua|nama[\s_-]*ibu/i.test(
       `${field.key || ""} ${field.label || ""}`,
-    )
+      ))
   );
 }
 
@@ -841,6 +989,9 @@ function makeServerPayload(
   if (table === "balita" && user?.role === "petugas_posyandu") {
     payload.petugas_id = user.id;
   }
+  if (table === "lansia" && user?.role === "petugas_posyandu") {
+    payload.petugas_id = user.id;
+  }
   if (serverId) payload.id = serverId;
   return payload;
 }
@@ -862,16 +1013,22 @@ function getChildNutritionStatus(child, records) {
         String(left.tanggal || left.created_at || ""),
       ),
     );
+  const latestGrowth = growthRecords[0];
   const values = [
+    child.status_gizi,
+    child.statusGizi,
+    child.status_gizi_balita,
+    child.klasifikasi_gizi,
+    child.kategori_gizi,
     ...(growthRecords.length
       ? [
-          growthRecords[0].status_gizi,
-          growthRecords[0].statusGizi,
-          growthRecords[0].status,
-          growthRecords[0].status_gizi_balita,
-          growthRecords[0].klasifikasi_gizi,
-          growthRecords[0].kategori_gizi,
-          growthRecords[0].status_stunting,
+          latestGrowth.status_gizi,
+          latestGrowth.statusGizi,
+          latestGrowth.status,
+          latestGrowth.status_gizi_balita,
+          latestGrowth.klasifikasi_gizi,
+          latestGrowth.kategori_gizi,
+          latestGrowth.status_stunting,
         ]
       : []),
   ]
@@ -883,7 +1040,77 @@ function getChildNutritionStatus(child, records) {
     if (/stunt/.test(value)) return "stunting";
     if (/normal|gizi baik/.test(value)) return "normal";
   }
-  return "belum_diketahui";
+
+  if (!latestGrowth) return "belum_diketahui";
+  const height = Number(latestGrowth.tinggi ?? latestGrowth.tb);
+  const birthValue = String(child.tglLahir || child.tgl_lahir || "").slice(0, 10);
+  const measureValue = String(
+    latestGrowth.tanggal || latestGrowth.created_at || "",
+  ).slice(0, 10);
+  if (!Number.isFinite(height) || height <= 0 || !birthValue || !measureValue) {
+    return "belum_diketahui";
+  }
+
+  const birthDate = new Date(`${birthValue}T00:00:00`);
+  const measureDate = new Date(`${measureValue}T00:00:00`);
+  if (
+    Number.isNaN(birthDate.getTime()) ||
+    Number.isNaN(measureDate.getTime())
+  ) {
+    return "belum_diketahui";
+  }
+
+  let ageMonths =
+    (measureDate.getFullYear() - birthDate.getFullYear()) * 12 +
+    measureDate.getMonth() -
+    birthDate.getMonth();
+  if (measureDate.getDate() < birthDate.getDate()) ageMonths -= 1;
+  if (ageMonths < 0) return "belum_diketahui";
+
+  const gender = String(
+    child.jenisKelamin || child.jenis_kelamin || "",
+  ).toUpperCase();
+  const expectedGender = /^(F|P|PEREMPUAN|FEMALE|WANITA)$/.test(gender)
+    ? "P"
+    : /^(L|M|LAKI-LAKI|MALE|PRIA)$/.test(gender)
+      ? "L"
+      : "";
+  if (!expectedGender) return "belum_diketahui";
+
+  const standards = (records.pengaturan_stunting || [])
+    .filter(
+      (standard) =>
+        String(standard.jenis_kelamin || "").toUpperCase() === expectedGender &&
+        standard.usia_bulan_mulai != null &&
+        standard.nilai_sd_m2 != null &&
+        Number.isFinite(Number(standard.usia_bulan_mulai)) &&
+        Number.isFinite(Number(standard.nilai_sd_m2)),
+    )
+    .sort(
+      (left, right) =>
+        Number(left.usia_bulan_mulai) - Number(right.usia_bulan_mulai),
+    );
+  if (!standards.length) return "belum_diketahui";
+
+  let threshold = Number(standards[0].nilai_sd_m2);
+  for (const standard of standards) {
+    if (ageMonths >= Number(standard.usia_bulan_mulai)) {
+      threshold = Number(standard.nilai_sd_m2);
+    } else {
+      break;
+    }
+  }
+
+  if (height < threshold) return "stunting";
+  if (height < threshold + 3.4) return "risiko";
+  return "normal";
+}
+
+function getChildNutritionStatusLabel(status) {
+  if (status === "normal") return "Normal";
+  if (status === "risiko") return "Risiko";
+  if (status === "stunting") return "Stunting";
+  return "Belum ada data";
 }
 
 function escapeHtml(value) {
@@ -1214,6 +1441,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const [parentLoading, setParentLoading] = useState(false);
   const [parentLoadError, setParentLoadError] = useState("");
   const [datePickerField, setDatePickerField] = useState(null);
+  const [datePickerDraft, setDatePickerDraft] = useState(null);
   const [childDropdownField, setChildDropdownField] = useState(null);
   const [childSearch, setChildSearch] = useState("");
   const [loading, setLoading] = useState(false);
@@ -1316,7 +1544,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
 
   const loadDashboardSummary = useCallback(async () => {
     if (!apiBase || !online || !currentUser || !sessionVerified) return;
-    const tables = ["balita", "pertumbuhan"];
+    const tables = ["balita", "pertumbuhan", "pengaturan_stunting"];
     const results = await Promise.allSettled(
       tables.map((table) =>
         getJson(apiUrl(`/api/${getApiTable(table)}`), {
@@ -1424,7 +1652,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     const needsBalita = config?.fields.some((field) => field.type === "child");
     const tables =
       recordType === "balita"
-        ? ["balita", "pertumbuhan"]
+        ? ["balita", "pertumbuhan", "pengaturan_stunting"]
         : needsBalita
           ? ["balita", recordType]
           : [recordType];
@@ -1481,6 +1709,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       (resource) =>
         (currentUser.role !== "petugas_posyandu" &&
           currentUser.role !== "petugas") ||
+        resource === "pengaturan_stunting" ||
         !PETUGAS_RESTRICTED_RESOURCES.has(resource),
     );
     const results = await Promise.allSettled(
@@ -2281,6 +2510,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     setFormValues(values);
     setFormError("");
     setDatePickerField(null);
+    setDatePickerDraft(null);
     setChildDropdownField(null);
     setChildSearch(selectedChild?.nama || "");
     setParentLoadError("");
@@ -2669,7 +2899,9 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           .map(({ key }) => {
             const value =
               key === "__nutritionStatus"
-                ? getChildNutritionStatus(row, recordsRef.current)
+                ? getChildNutritionStatusLabel(
+                    getChildNutritionStatus(row, recordsRef.current),
+                  )
                 : row[key];
             return `<td>${escapeHtml(value || "-")}</td>`;
           })
@@ -3506,9 +3738,22 @@ function PosBundaApp({ darkMode, setDarkMode }) {
               row.jenis ||
               (titleField ? row[titleField.key] : null) ||
               config.label;
+            const nutritionStatus =
+              recordType === "balita"
+                ? getChildNutritionStatusLabel(
+                    getChildNutritionStatus(row, records),
+                  )
+                : null;
             const detail =
               recordType === "balita"
-                ? [row.nik, row.tglLahir, row.alamat].filter(Boolean).join(" · ")
+                ? [
+                    row.nik,
+                    row.tglLahir,
+                    row.alamat,
+                    `Status gizi: ${nutritionStatus}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
                 : recordType === "ibu"
                   ? [row.status, row.noHp, row.alamat].filter(Boolean).join(" · ")
                   : [
@@ -3622,15 +3867,22 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     const ageValue = birthDateField
       ? getAgeLabel(formValues[birthDateField.key])
       : "";
-    const handleDateChange = (event, selectedDate) => {
-      if (event?.type === "set" && selectedDate && datePickerField) {
+    const handleDateChange = (event, selectedDate, fieldKey) => {
+      if (event?.type === "dismissed") {
+        setDatePickerField(null);
+        setDatePickerDraft(null);
+        return;
+      }
+      if (!selectedDate || !fieldKey) return;
+      if (Platform.OS === "ios") {
+        setDatePickerDraft(selectedDate);
+      } else {
         setFormValues((current) => ({
           ...current,
-          [datePickerField]: getDateOnly(selectedDate),
+          [fieldKey]: getDateOnly(selectedDate),
         }));
-      }
-      if (Platform.OS !== "ios" || event?.type === "dismissed") {
         setDatePickerField(null);
+        setDatePickerDraft(null);
       }
     };
     return (
@@ -3898,7 +4150,10 @@ function PosBundaApp({ darkMode, setDarkMode }) {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Pilih ${field.label}`}
-                      onPress={() => setDatePickerField(field.key)}
+                      onPress={() => {
+                        setDatePickerField(field.key);
+                        setDatePickerDraft(getDatePickerValue(value));
+                      }}
                       style={styles.dateInput}
                     >
                       <Text
@@ -3914,16 +4169,28 @@ function PosBundaApp({ darkMode, setDarkMode }) {
                     {datePickerField === field.key ? (
                       <View style={styles.datePickerPanel}>
                         <DateTimePicker
-                          value={getDatePickerValue(value)}
+                          value={datePickerDraft || getDatePickerValue(value)}
                           mode="date"
                           display={Platform.OS === "ios" ? "spinner" : "default"}
-                          onChange={handleDateChange}
+                          onChange={(event, selectedDate) =>
+                            handleDateChange(event, selectedDate, field.key)
+                          }
                         />
                         {Platform.OS === "ios" ? (
                           <AppButton
                             title="Selesai"
                             secondary
-                            onPress={() => setDatePickerField(null)}
+                            onPress={() => {
+                              if (datePickerField && datePickerDraft) {
+                                setFormValues((current) => ({
+                                  ...current,
+                                  [datePickerField]:
+                                    getDateOnly(datePickerDraft),
+                                }));
+                              }
+                              setDatePickerField(null);
+                              setDatePickerDraft(null);
+                            }}
                             style={styles.datePickerDone}
                           />
                         ) : null}
