@@ -478,6 +478,97 @@ const EMPTY_RECORDS = {
   jadwal: [],
 };
 
+const RECORD_FILTER_DEFINITIONS = {
+  balita: [{ key: "alamat", label: "Alamat" }, { key: "pos", label: "POS" }],
+  tk_paud: [
+    { key: "alamat", label: "Alamat" },
+    {
+      key: "jenis_kelamin",
+      label: "Jenis Kelamin",
+      options: [
+        { label: "Laki-laki", value: "L" },
+        { label: "Perempuan", value: "P" },
+      ],
+    },
+  ],
+  praremaja: [
+    { key: "alamat", label: "Alamat" },
+    {
+      key: "jenis_kelamin",
+      label: "Jenis Kelamin",
+      options: [
+        { label: "Laki-laki", value: "L" },
+        { label: "Perempuan", value: "P" },
+      ],
+    },
+    {
+      key: "tbc",
+      label: "Status TBC",
+      options: ["Negatif", "Positif", "Suspek"],
+    },
+  ],
+  sekolah: [
+    { key: "alamat", label: "Alamat" },
+    {
+      key: "jenis_kelamin",
+      label: "Jenis Kelamin",
+      options: [
+        { label: "Laki-laki", value: "L" },
+        { label: "Perempuan", value: "P" },
+      ],
+    },
+    {
+      key: "jenjang_sekolah",
+      label: "Jenjang Sekolah",
+      options: ["SD", "SMP", "SMA"],
+    },
+  ],
+  remaja: [
+    { key: "alamat", label: "Alamat" },
+    {
+      key: "jenis_kelamin",
+      label: "Jenis Kelamin",
+      options: [
+        { label: "Laki-laki", value: "L" },
+        { label: "Perempuan", value: "P" },
+      ],
+    },
+    {
+      key: "tbc",
+      label: "Status TBC",
+      options: ["Negatif", "Positif", "Suspek"],
+    },
+  ],
+  dewasa: [
+    { key: "alamat", label: "Alamat" },
+    {
+      key: "jenis_kelamin",
+      label: "Jenis Kelamin",
+      options: [
+        { label: "Laki-laki", value: "L" },
+        { label: "Perempuan", value: "P" },
+      ],
+    },
+    {
+      key: "tbc",
+      label: "Status TBC",
+      options: ["Negatif", "Positif", "Suspek"],
+    },
+  ],
+  lansia: [{ key: "alamat", label: "Alamat" }, { key: "pos", label: "POS" }],
+  ibu: [
+    {
+      key: "status",
+      label: "Status Ibu",
+      options: ["Hamil", "Menyusui", "Nifas"],
+    },
+    { key: "alamat", label: "Alamat" },
+  ],
+  orang_tua: [{ key: "alamat", label: "Alamat" }],
+  pertumbuhan: [{ key: "pos", label: "POS" }],
+  imunisasi: [{ key: "pos", label: "POS" }],
+};
+
 const RESOURCE_FIELD_ORDER = {
   balita: [
     "user_mobile_id",
@@ -1113,6 +1204,70 @@ function getChildNutritionStatusLabel(status) {
   return "Belum ada data";
 }
 
+function normalizeRecordFilterText(value) {
+  return String(value ?? "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+function normalizeRecordFilterGender(value) {
+  const gender = String(value ?? "").trim().toUpperCase();
+  if (/^(P|F|PEREMPUAN|FEMALE|WANITA)$/.test(gender)) return "P";
+  if (/^(L|M|LAKI-LAKI|MALE|PRIA)$/.test(gender)) return "L";
+  return gender;
+}
+
+function getRecordFilterFieldValue(row, filterKey, petugasPosMap) {
+  if (filterKey === "pos") {
+    return (
+      row.pos_tugas ||
+      row.pos ||
+      petugasPosMap.get(String(row.petugas_id ?? row.petugasId ?? "")) ||
+      ""
+    );
+  }
+  if (filterKey === "jenis_kelamin") {
+    return row.jenis_kelamin || row.jenisKelamin || "";
+  }
+  if (filterKey === "jenjang_sekolah") {
+    return row.jenjang_sekolah || row.jenjang || "";
+  }
+  return row[filterKey] ?? "";
+}
+
+function filterRecordRows(resource, rows, options) {
+  const {
+    selectedFilters,
+    balitaStatusFilter,
+    recordData,
+    petugasPosMap,
+  } = options;
+  return rows.filter((row) => {
+    if (
+      resource === "balita" &&
+      balitaStatusFilter !== "semua" &&
+      getChildNutritionStatus(row, recordData) !== balitaStatusFilter
+    ) {
+      return false;
+    }
+    return (RECORD_FILTER_DEFINITIONS[resource] || []).every((filter) => {
+      const selected = selectedFilters[filter.key];
+      if (!selected) return true;
+      const rowValue = getRecordFilterFieldValue(
+        row,
+        filter.key,
+        petugasPosMap,
+      );
+      const normalize =
+        filter.key === "jenis_kelamin"
+          ? normalizeRecordFilterGender
+          : normalizeRecordFilterText;
+      return normalize(rowValue) === normalize(selected);
+    });
+  });
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -1433,6 +1588,8 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const [crudNikLoading, setCrudNikLoading] = useState(false);
   const [recordType, setRecordType] = useState("balita");
   const [balitaStatusFilter, setBalitaStatusFilter] = useState("semua");
+  const [recordFilters, setRecordFilters] = useState({});
+  const [posStaff, setPosStaff] = useState([]);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [formVisible, setFormVisible] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
@@ -1456,6 +1613,28 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const sessionTokenRef = useRef(null);
   const sessionExpiresAtRef = useRef(null);
   const isAuthenticated = Boolean(currentUser && sessionVerified);
+  const petugasPosMap = useMemo(
+    () =>
+      new Map(
+        posStaff
+          .filter((staff) => staff.pos_tugas)
+          .map((staff) => [
+            String(staff.id),
+            String(staff.pos_tugas).trim().replace(/\s+/g, " "),
+          ]),
+      ),
+    [posStaff],
+  );
+  const posOptions = useMemo(() => {
+    const options = new Map();
+    petugasPosMap.forEach((label) => {
+      const key = normalizeRecordFilterText(label);
+      if (key && !options.has(key)) options.set(key, label);
+    });
+    return Array.from(options.values()).sort((left, right) =>
+      left.localeCompare(right, "id", { numeric: true, sensitivity: "base" }),
+    );
+  }, [petugasPosMap]);
 
   const openLogin = (returnTab = "home") => {
     setLoginReturnTab(returnTab);
@@ -2157,6 +2336,43 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   }, [currentUser, loadAllProtectedRecords, online, sessionVerified]);
 
   useEffect(() => {
+    if (!currentUser || !online || !sessionVerified) {
+      setPosStaff([]);
+      return undefined;
+    }
+
+    let active = true;
+    const loadPosStaff = async () => {
+      try {
+        const response = await getJson(apiUrl("/api/petugas"), {
+          cache: "no-store",
+          headers: sessionTokenRef.current
+            ? { Authorization: `Bearer ${sessionTokenRef.current}` }
+            : {},
+        });
+        const rows = getResponseData(response);
+        if (!Array.isArray(rows)) {
+          throw new Error("Format data POS dari server tidak sesuai.");
+        }
+        if (active) setPosStaff(rows);
+      } catch (error) {
+        if (error?.status === 401) await clearStoredSession();
+        if (active) {
+          console.error("Gagal memuat pilihan POS untuk filter CRUD", error);
+          setSyncError(
+            error?.message || "Data POS tidak dapat dibaca dari server.",
+          );
+        }
+      }
+    };
+
+    loadPosStaff();
+    return () => {
+      active = false;
+    };
+  }, [apiUrl, clearStoredSession, currentUser, online, sessionVerified]);
+
+  useEffect(() => {
     if (tab === "home" && currentUser && online && sessionVerified) {
       loadDashboardSummary();
     }
@@ -2345,6 +2561,37 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     resourceSchemas[resource] ||
     RECORD_TYPES.find((item) => item.key === resource) ||
     null;
+
+  const getRecordFilterOptions = (resource, filter) => {
+    if (filter.options) return filter.options;
+    const rowValues = (records[resource] || []).map((row) =>
+      getRecordFilterFieldValue(row, filter.key, petugasPosMap),
+    );
+    const options = new Map();
+    [...(filter.key === "pos" ? posOptions : []), ...rowValues].forEach(
+      (value) => {
+        const label = String(value ?? "").trim().replace(/\s+/g, " ");
+        const key = normalizeRecordFilterText(label);
+        if (key && !options.has(key)) options.set(key, label);
+      },
+    );
+    return Array.from(options.values()).sort((left, right) =>
+      left.localeCompare(right, "id", { numeric: true, sensitivity: "base" }),
+    );
+  };
+
+  const getFilteredRecordRows = (
+    resource,
+    rows,
+    recordData = recordsRef.current,
+  ) => {
+    return filterRecordRows(resource, rows, {
+      selectedFilters: recordFilters[resource] || {},
+      balitaStatusFilter,
+      recordData,
+      petugasPosMap,
+    });
+  };
 
   const loadParentRecords = async () => {
     if (!apiBase || !online || !sessionVerified) return;
@@ -2856,14 +3103,11 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     const rows = (recordsRef.current[recordType] || []).filter(
       (row) => row._syncState !== "pending_delete",
     );
-    const filteredRows =
-      recordType === "balita" && balitaStatusFilter !== "semua"
-        ? rows.filter(
-            (row) =>
-              getChildNutritionStatus(row, recordsRef.current) ===
-              balitaStatusFilter,
-          )
-        : rows;
+    const filteredRows = getFilteredRecordRows(
+      recordType,
+      rows,
+      recordsRef.current,
+    );
     if (!filteredRows.length) {
       Alert.alert("Tidak ada data", "Tidak ada data untuk filter cetak yang dipilih.");
       return;
@@ -2910,10 +3154,21 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       })
       .join("");
     const headings = columns.map(({ label }) => `<th>${escapeHtml(label)}</th>`).join("");
-    const filterLabel =
-      recordType === "balita" && balitaStatusFilter !== "semua"
-        ? ` · ${balitaStatusFilter}`
-        : "";
+    const selectedTableFilters = recordFilters[recordType] || {};
+    const filterNotes = (RECORD_FILTER_DEFINITIONS[recordType] || [])
+      .filter((filter) => selectedTableFilters[filter.key])
+      .map(
+        (filter) =>
+          `${filter.label}: ${selectedTableFilters[filter.key]}`,
+      );
+    if (recordType === "balita" && balitaStatusFilter !== "semua") {
+      filterNotes.push(
+        `Status Gizi: ${getChildNutritionStatusLabel(balitaStatusFilter)}`,
+      );
+    }
+    const filterLabel = filterNotes.length
+      ? ` · Filter: ${filterNotes.join(", ")}`
+      : "";
     const html = `<!doctype html><html><head><meta charset="utf-8"><style>
       body{font-family:Arial,sans-serif;color:#203d27;padding:20px}
       h1{font-size:20px;margin-bottom:4px}p{font-size:12px;color:#526156}
@@ -3535,13 +3790,14 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       fields: [],
     };
     const allRecords = records[recordType] || [];
-    const visibleRecords =
-      recordType === "balita" && balitaStatusFilter !== "semua"
-        ? allRecords.filter(
-            (row) =>
-              getChildNutritionStatus(row, records) === balitaStatusFilter,
-          )
-        : allRecords;
+    const tableFilterDefinitions =
+      RECORD_FILTER_DEFINITIONS[recordType] || [];
+    const selectedTableFilters = recordFilters[recordType] || {};
+    const visibleRecords = getFilteredRecordRows(
+      recordType,
+      allRecords,
+      records,
+    );
     const availableResources = HEALTH_RESOURCES.filter(
       (item) =>
         currentUser?.role !== "petugas_posyandu" ||
@@ -3671,32 +3927,99 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           ))}
         </ScrollView>
 
-        {recordType === "balita" ? (
-          <View style={styles.statusFilterRow}>
-            {[
-              { key: "semua", label: "Semua" },
-              { key: "normal", label: "Normal" },
-              { key: "risiko", label: "Risiko" },
-              { key: "stunting", label: "Stunting" },
-            ].map((item) => (
-              <Pressable
-                key={item.key}
-                onPress={() => setBalitaStatusFilter(item.key)}
-                style={[
-                  styles.recordTypeChip,
-                  balitaStatusFilter === item.key && styles.recordTypeChipActive,
-                ]}
+        {tableFilterDefinitions.map((filter) => {
+          const options = getRecordFilterOptions(recordType, filter);
+          const selectedValue = selectedTableFilters[filter.key] || "";
+          const filterOptions = [
+            { label: `Semua ${filter.label}`, value: "" },
+            ...options.map((option) =>
+              typeof option === "string"
+                ? { label: option, value: option }
+                : option,
+            ),
+          ];
+          return (
+            <View key={filter.key} style={styles.recordFilterGroup}>
+              <Text style={styles.recordFilterLabel}>
+                Filter {filter.label}
+              </Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.recordFilterOptions}
               >
-                <Text
-                  style={[
-                    styles.recordTypeText,
-                    balitaStatusFilter === item.key && styles.recordTypeTextActive,
-                  ]}
-                >
-                  {item.label}
-                </Text>
-              </Pressable>
-            ))}
+                {filterOptions.map((option) => {
+                  const selected =
+                    String(selectedValue) === String(option.value);
+                  return (
+                    <Pressable
+                      key={`${filter.key}-${option.value}`}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() =>
+                        setRecordFilters((current) => ({
+                          ...current,
+                          [recordType]: {
+                            ...(current[recordType] || {}),
+                            [filter.key]: option.value,
+                          },
+                        }))
+                      }
+                      style={[
+                        styles.recordTypeChip,
+                        selected && styles.recordTypeChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.recordTypeText,
+                          selected && styles.recordTypeTextActive,
+                        ]}
+                      >
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          );
+        })}
+
+        {recordType === "balita" ? (
+          <View style={styles.recordFilterGroup}>
+            <Text style={styles.recordFilterLabel}>Filter Status Gizi</Text>
+            <View style={styles.statusFilterRow}>
+              {[
+                { key: "semua", label: "Semua Status Gizi" },
+                { key: "normal", label: "Normal" },
+                { key: "risiko", label: "Risiko" },
+                { key: "stunting", label: "Stunting" },
+              ].map((item) => {
+                const selected = balitaStatusFilter === item.key;
+                return (
+                  <Pressable
+                    key={item.key}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    onPress={() => setBalitaStatusFilter(item.key)}
+                    style={[
+                      styles.recordTypeChip,
+                      selected && styles.recordTypeChipActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.recordTypeText,
+                        selected && styles.recordTypeTextActive,
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
           </View>
         ) : null}
 
@@ -5177,6 +5500,14 @@ function createStyles(COLORS) {
   recordTypeChipActive: { backgroundColor: COLORS.button, borderColor: COLORS.button },
   recordTypeText: { color: COLORS.muted, fontSize: 12, fontWeight: "700" },
   recordTypeTextActive: { color: COLORS.buttonText },
+  recordFilterGroup: { marginBottom: 10 },
+  recordFilterLabel: {
+    color: COLORS.muted,
+    fontSize: 11,
+    fontWeight: "800",
+    marginBottom: 6,
+  },
+  recordFilterOptions: { gap: 7, paddingRight: 20 },
   recordsHeading: {
     alignItems: "stretch",
     gap: 8,
