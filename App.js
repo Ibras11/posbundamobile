@@ -162,6 +162,12 @@ const PETUGAS_RESTRICTED_RESOURCES = new Set([
   "riwayat_pelayanan",
 ]);
 
+const CRUD_HIDDEN_RESOURCES = new Set([
+  "riwayat_pelayanan",
+  "pengaturan_stunting",
+  "pengaturan",
+]);
+
 const STORAGE_KEY = "posbunda-mobile-offline-v1";
 const SESSION_STORAGE_KEY = "posbunda-mobile-session-v1";
 const SESSION_MAX_AGE_MS = 5 * 60 * 60 * 1000;
@@ -1589,6 +1595,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const [recordType, setRecordType] = useState("balita");
   const [balitaStatusFilter, setBalitaStatusFilter] = useState("semua");
   const [recordFilters, setRecordFilters] = useState({});
+  const [openRecordFilter, setOpenRecordFilter] = useState(null);
   const [posStaff, setPosStaff] = useState([]);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [formVisible, setFormVisible] = useState(false);
@@ -2626,6 +2633,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   };
 
   const selectHealthResource = (resource) => {
+    if (CRUD_HIDDEN_RESOURCES.has(resource)) return;
     setRecordType(resource);
     if (resource !== "balita") setBalitaStatusFilter("semua");
     setTab("records");
@@ -2641,7 +2649,9 @@ function PosBundaApp({ darkMode, setDarkMode }) {
 
     setCrudNikLoading(true);
     setCrudNikError("");
-    const localMatches = HEALTH_RESOURCES.flatMap((resource) =>
+    const localMatches = HEALTH_RESOURCES.filter(
+      (resource) => !CRUD_HIDDEN_RESOURCES.has(resource.key),
+    ).flatMap((resource) =>
       (recordsRef.current[resource.key] || [])
         .filter((row) =>
           Object.entries(row).some(
@@ -3154,6 +3164,25 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       })
       .join("");
     const headings = columns.map(({ label }) => `<th>${escapeHtml(label)}</th>`).join("");
+    const printableColumnCount = columns.length + 1;
+    const pageOrientation =
+      printableColumnCount >= 8 ? "landscape" : "portrait";
+    const tableFontSize =
+      printableColumnCount >= 9
+        ? "7pt"
+        : printableColumnCount >= 7
+          ? "8pt"
+          : "9pt";
+    const indexColumnWidth = columns.length ? 5 : 100;
+    const dataColumnWidth = columns.length
+      ? (100 - indexColumnWidth) / columns.length
+      : 0;
+    const columnWidths = [
+      `<col style="width:${indexColumnWidth}%">`,
+      ...columns.map(
+        () => `<col style="width:${dataColumnWidth.toFixed(2)}%">`,
+      ),
+    ].join("");
     const selectedTableFilters = recordFilters[recordType] || {};
     const filterNotes = (RECORD_FILTER_DEFINITIONS[recordType] || [])
       .filter((filter) => selectedTableFilters[filter.key])
@@ -3170,15 +3199,21 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       ? ` · Filter: ${filterNotes.join(", ")}`
       : "";
     const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-      body{font-family:Arial,sans-serif;color:#203d27;padding:20px}
-      h1{font-size:20px;margin-bottom:4px}p{font-size:12px;color:#526156}
-      table{border-collapse:collapse;width:100%;font-size:10px;margin-top:16px}
-      th,td{border:1px solid #cbd6cc;padding:6px;text-align:left;vertical-align:top}
-      th{background:#e8f2e9}tr:nth-child(even){background:#f7faf7}
+      @page{size:A4 ${pageOrientation};margin:14mm 12mm}
+      *{box-sizing:border-box}
+      body{font-family:Arial,sans-serif;color:#203d27;margin:0;padding:0;font-size:10pt}
+      h1{font-size:16pt;margin:0 0 4px}p{font-size:9pt;color:#526156;margin:0 0 10px}
+      table{border-collapse:collapse;width:100%;table-layout:fixed;margin:0}
+      thead{display:table-header-group}
+      tr{page-break-inside:avoid;page-break-after:auto}
+      th,td{border:1px solid #cbd6cc;padding:4px 5px;text-align:left;vertical-align:top;font-size:${tableFontSize};overflow-wrap:anywhere;word-break:break-word}
+      th{background:#e8f2e9;text-align:center}
+      tr:nth-child(even){background:#f7faf7}
+      body>p:last-child{margin-top:10px}
       </style></head><body>
       <h1>Laporan ${escapeHtml(config.label)}</h1>
       <p>Posyandu Nusa Indah · Dicetak ${escapeHtml(new Date().toLocaleDateString("id-ID"))}${escapeHtml(filterLabel)} · ${filteredRows.length} data</p>
-      <table><thead><tr><th>No.</th>${headings}</tr></thead><tbody>${tableRows}</tbody></table>
+      <table><colgroup>${columnWidths}</colgroup><thead><tr><th>No.</th>${headings}</tr></thead><tbody>${tableRows}</tbody></table>
       <p>Dokumen ini berisi data kesehatan pribadi. Simpan dan bagikan dengan hati-hati.</p>
       </body></html>`;
 
@@ -3679,8 +3714,9 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const renderAdminMenu = () => {
     const availableResources = HEALTH_RESOURCES.filter(
       (item) =>
-        currentUser?.role !== "petugas_posyandu" ||
-        !PETUGAS_RESTRICTED_RESOURCES.has(item.key),
+        !CRUD_HIDDEN_RESOURCES.has(item.key) &&
+        (currentUser?.role !== "petugas_posyandu" ||
+          !PETUGAS_RESTRICTED_RESOURCES.has(item.key)),
     );
     const groups = [...new Set(availableResources.map((item) => item.group))];
     return (
@@ -3793,6 +3829,45 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     const tableFilterDefinitions =
       RECORD_FILTER_DEFINITIONS[recordType] || [];
     const selectedTableFilters = recordFilters[recordType] || {};
+    const tableFilterControls = [
+      ...tableFilterDefinitions.map((filter) => ({
+        key: filter.key,
+        label: filter.label,
+        value: selectedTableFilters[filter.key] || "",
+        options: [
+          { label: `Semua ${filter.label}`, value: "" },
+          ...getRecordFilterOptions(recordType, filter).map((option) =>
+            typeof option === "string"
+              ? { label: option, value: option }
+              : option,
+          ),
+        ],
+        onChange: (value) =>
+          setRecordFilters((current) => ({
+            ...current,
+            [recordType]: {
+              ...(current[recordType] || {}),
+              [filter.key]: value,
+            },
+          })),
+      })),
+      ...(recordType === "balita"
+        ? [
+            {
+              key: "status_gizi",
+              label: "Status Gizi",
+              value: balitaStatusFilter,
+              options: [
+                { label: "Semua Status Gizi", value: "semua" },
+                { label: "Normal", value: "normal" },
+                { label: "Risiko", value: "risiko" },
+                { label: "Stunting", value: "stunting" },
+              ],
+              onChange: setBalitaStatusFilter,
+            },
+          ]
+        : []),
+    ];
     const visibleRecords = getFilteredRecordRows(
       recordType,
       allRecords,
@@ -3800,8 +3875,9 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     );
     const availableResources = HEALTH_RESOURCES.filter(
       (item) =>
-        currentUser?.role !== "petugas_posyandu" ||
-        !PETUGAS_RESTRICTED_RESOURCES.has(item.key),
+        !CRUD_HIDDEN_RESOURCES.has(item.key) &&
+        (currentUser?.role !== "petugas_posyandu" ||
+          !PETUGAS_RESTRICTED_RESOURCES.has(item.key)),
     );
     const schemaMessage =
       schemaErrors[recordType] ||
@@ -3909,7 +3985,10 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           {availableResources.map((item) => (
             <Pressable
               key={item.key}
-              onPress={() => setRecordType(item.key)}
+              onPress={() => {
+                setRecordType(item.key);
+                setOpenRecordFilter(null);
+              }}
               style={[
                 styles.recordTypeChip,
                 recordType === item.key && styles.recordTypeChipActive,
@@ -3927,99 +4006,96 @@ function PosBundaApp({ darkMode, setDarkMode }) {
           ))}
         </ScrollView>
 
-        {tableFilterDefinitions.map((filter) => {
-          const options = getRecordFilterOptions(recordType, filter);
-          const selectedValue = selectedTableFilters[filter.key] || "";
-          const filterOptions = [
-            { label: `Semua ${filter.label}`, value: "" },
-            ...options.map((option) =>
-              typeof option === "string"
-                ? { label: option, value: option }
-                : option,
-            ),
-          ];
-          return (
-            <View key={filter.key} style={styles.recordFilterGroup}>
-              <Text style={styles.recordFilterLabel}>
-                Filter {filter.label}
-              </Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.recordFilterOptions}
-              >
-                {filterOptions.map((option) => {
-                  const selected =
-                    String(selectedValue) === String(option.value);
-                  return (
-                    <Pressable
-                      key={`${filter.key}-${option.value}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                      onPress={() =>
-                        setRecordFilters((current) => ({
-                          ...current,
-                          [recordType]: {
-                            ...(current[recordType] || {}),
-                            [filter.key]: option.value,
-                          },
-                        }))
-                      }
-                      style={[
-                        styles.recordTypeChip,
-                        selected && styles.recordTypeChipActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.recordTypeText,
-                          selected && styles.recordTypeTextActive,
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-          );
-        })}
-
-        {recordType === "balita" ? (
-          <View style={styles.recordFilterGroup}>
-            <Text style={styles.recordFilterLabel}>Filter Status Gizi</Text>
-            <View style={styles.statusFilterRow}>
-              {[
-                { key: "semua", label: "Semua Status Gizi" },
-                { key: "normal", label: "Normal" },
-                { key: "risiko", label: "Risiko" },
-                { key: "stunting", label: "Stunting" },
-              ].map((item) => {
-                const selected = balitaStatusFilter === item.key;
-                return (
+        {tableFilterControls.length ? (
+          <View style={styles.recordFiltersGrid}>
+            {tableFilterControls.map((filter) => {
+              const filterId = `${recordType}:${filter.key}`;
+              const isOpen = openRecordFilter === filterId;
+              const selectedOption = filter.options.find(
+                (option) => String(option.value) === String(filter.value),
+              );
+              return (
+                <View
+                  key={filter.key}
+                  style={[
+                    styles.recordFilterGroup,
+                    tableFilterControls.length === 1 &&
+                      styles.recordFilterGroupFull,
+                  ]}
+                >
                   <Pressable
-                    key={item.key}
                     accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => setBalitaStatusFilter(item.key)}
+                    accessibilityState={{ expanded: isOpen }}
+                    onPress={() =>
+                      setOpenRecordFilter((current) =>
+                        current === filterId ? null : filterId,
+                      )
+                    }
                     style={[
-                      styles.recordTypeChip,
-                      selected && styles.recordTypeChipActive,
+                      styles.recordFilterButton,
+                      isOpen && styles.recordFilterButtonActive,
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.recordTypeText,
-                        selected && styles.recordTypeTextActive,
-                      ]}
-                    >
-                      {item.label}
+                    <View style={styles.recordFilterButtonText}>
+                      <Text style={styles.recordFilterLabel}>
+                        {filter.label}
+                      </Text>
+                      <Text
+                        numberOfLines={1}
+                        style={styles.recordFilterValue}
+                      >
+                        {selectedOption?.label ||
+                          (filter.value
+                            ? String(filter.value)
+                            : `Semua ${filter.label}`)}
+                      </Text>
+                    </View>
+                    <Text style={styles.recordFilterChevron}>
+                      {isOpen ? "⌃" : "⌄"}
                     </Text>
                   </Pressable>
-                );
-              })}
-            </View>
+                  {isOpen ? (
+                    <ScrollView
+                      style={styles.recordFilterDropdown}
+                      nestedScrollEnabled
+                      keyboardShouldPersistTaps="handled"
+                    >
+                      {filter.options.map((option, index) => {
+                        const selected =
+                          String(filter.value) === String(option.value);
+                        return (
+                          <Pressable
+                            key={`${filter.key}-${option.value}`}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected }}
+                            onPress={() => {
+                              filter.onChange(option.value);
+                              setOpenRecordFilter(null);
+                            }}
+                            style={[
+                              styles.recordFilterOption,
+                              index === filter.options.length - 1 &&
+                                styles.recordFilterOptionLast,
+                              selected && styles.recordFilterOptionSelected,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.recordFilterOptionText,
+                                selected &&
+                                  styles.recordFilterOptionTextSelected,
+                              ]}
+                            >
+                              {option.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : null}
+                </View>
+              );
+            })}
           </View>
         ) : null}
 
@@ -5500,14 +5576,64 @@ function createStyles(COLORS) {
   recordTypeChipActive: { backgroundColor: COLORS.button, borderColor: COLORS.button },
   recordTypeText: { color: COLORS.muted, fontSize: 12, fontWeight: "700" },
   recordTypeTextActive: { color: COLORS.buttonText },
-  recordFilterGroup: { marginBottom: 10 },
+  recordFiltersGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginHorizontal: -4,
+    marginBottom: 4,
+  },
+  recordFilterGroup: {
+    width: "50%",
+    paddingHorizontal: 4,
+    marginBottom: 8,
+  },
+  recordFilterGroupFull: { width: "100%" },
+  recordFilterButton: {
+    minHeight: 58,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  recordFilterButtonActive: { borderColor: COLORS.button },
+  recordFilterButtonText: { flex: 1, minWidth: 0 },
   recordFilterLabel: {
     color: COLORS.muted,
     fontSize: 11,
     fontWeight: "800",
-    marginBottom: 6,
+    marginBottom: 3,
   },
-  recordFilterOptions: { gap: 7, paddingRight: 20 },
+  recordFilterValue: { color: COLORS.ink, fontSize: 12, fontWeight: "700" },
+  recordFilterChevron: {
+    color: COLORS.green,
+    fontSize: 17,
+    fontWeight: "800",
+    marginLeft: 8,
+  },
+  recordFilterDropdown: {
+    maxHeight: 190,
+    marginTop: 4,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: 10,
+    backgroundColor: COLORS.white,
+    overflow: "hidden",
+  },
+  recordFilterOption: {
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.border,
+  },
+  recordFilterOptionLast: { borderBottomWidth: 0 },
+  recordFilterOptionSelected: { backgroundColor: COLORS.greenLight },
+  recordFilterOptionText: { color: COLORS.ink, fontSize: 12 },
+  recordFilterOptionTextSelected: { color: COLORS.green, fontWeight: "800" },
   recordsHeading: {
     alignItems: "stretch",
     gap: 8,
@@ -5517,12 +5643,6 @@ function createStyles(COLORS) {
   recordToolbar: { flexDirection: "row", gap: 8 },
   toolbarButton: { flex: 1 },
   backToCategories: { alignSelf: "flex-start", paddingVertical: 4, marginBottom: 8 },
-  statusFilterRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 7,
-    marginBottom: 12,
-  },
   recordCard: {
     backgroundColor: COLORS.white,
     borderWidth: 1,
