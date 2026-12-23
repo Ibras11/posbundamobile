@@ -28,6 +28,7 @@ import {
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import NetInfo from "@react-native-community/netinfo";
 import DateTimePicker from "@react-native-community/datetimepicker";
+import * as FileSystem from "expo-file-system/legacy";
 import * as SecureStore from "expo-secure-store";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
@@ -412,7 +413,7 @@ const RECORD_TYPES = [
     label: "Imunisasi",
     fields: [
       { key: "balitaId", label: "Nama balita", type: "child", required: true },
-      { key: "tanggal", label: "Tanggal (YYYY-MM-DD)", type: "date", required: true },
+      { key: "tanggal", label: "Tanggal periksa", type: "date", required: true },
       { key: "jenis", label: "Jenis vaksin", required: true },
       { key: "petugas", label: "Petugas" },
     ],
@@ -458,7 +459,12 @@ const RECORD_TYPES = [
     label: "Jadwal Posyandu",
     fields: [
       { key: "nama_kegiatan", label: "Nama kegiatan", required: true },
-      { key: "tanggal", label: "Tanggal (YYYY-MM-DD)", type: "date", required: true },
+      {
+        key: "tanggal",
+        label: "Tanggal kegiatan dilaksanakan",
+        type: "date",
+        required: true,
+      },
       { key: "jam", label: "Jam" },
       { key: "lokasi", label: "Lokasi" },
     ],
@@ -668,6 +674,25 @@ function normalizeResourceSchema(resource, definition) {
       field?.COLUMN_NAME
     ) === "user_mobile_id";
   });
+  const rawBalitaGenderKeys = rawFields
+    .map((field) =>
+      typeof field === "string"
+        ? field
+        : field?.name ||
+          field?.key ||
+          field?.Field ||
+          field?.field ||
+          field?.column_name ||
+          field?.COLUMN_NAME,
+    )
+    .filter(
+      (key) =>
+        typeof key === "string" &&
+        key.toLowerCase().replace(/[^a-z0-9]/g, "") === "jeniskelamin",
+    );
+  const preferredBalitaGenderKey =
+    rawBalitaGenderKeys.find((key) => key.toLowerCase() === "jenis_kelamin") ||
+    rawBalitaGenderKeys[0];
   const resourceInfo = HEALTH_RESOURCES.find((item) => item.key === resource);
   const fields = rawFields
     .filter(
@@ -755,6 +780,10 @@ function normalizeResourceSchema(resource, definition) {
           { label: "Perempuan", value: "P" },
         ];
       }
+      if (resource === "ibu" && key.toLowerCase() === "status") {
+        type = "select";
+        options = ["Hamil", "Nifas", "Menyusui"];
+      }
       if (/\btbc\b|tuberkulosis/i.test(descriptor)) {
         type = "select";
         options = ["Negatif", "Positif", "Suspek"];
@@ -764,17 +793,25 @@ function normalizeResourceSchema(resource, definition) {
         resource === "balita" &&
         ["user_mobile_id", "namaIbu", "nama_orang_tua"].includes(key)
           ? "Nama orang tua"
-          : type === "child"
+          : resource === "balita" && key.toLowerCase() === "nama"
             ? "Nama balita"
-            : resource === "imunisasi" && key === "jenis"
-              ? "Jenis vaksin"
-              : /tb[_\s/-]*u|tinggi.*umur/i.test(descriptor)
-                ? "TB/U"
-                : /(^|[^a-z])lp([^a-z]|$)/i.test(`${key} ${label}`)
-                  ? "Lingkar perut"
-                  : /(^|[^a-z])(lla|lila)([^a-z]|$)/i.test(`${key} ${label}`)
-                    ? "LiLA"
-                    : label;
+            : resource === "imunisasi" && key.toLowerCase() === "tanggal"
+              ? "Tanggal periksa"
+              : resource === "jadwal" && key.toLowerCase() === "tanggal"
+                ? "Tanggal kegiatan dilaksanakan"
+                : type === "child"
+                  ? "Nama balita"
+                  : resource === "imunisasi" && key === "jenis"
+                    ? "Jenis vaksin"
+                    : /tb[_\s/-]*u|tinggi.*umur/i.test(descriptor)
+                      ? "TB/U"
+                      : /(^|[^a-z])lp([^a-z]|$)/i.test(`${key} ${label}`)
+                        ? "Lingkar perut"
+                        : /(^|[^a-z])(lla|lila)([^a-z]|$)/i.test(
+                            `${key} ${label}`,
+                          )
+                          ? "LiLA"
+                          : label;
 
       return {
         ...fieldInfo,
@@ -814,6 +851,13 @@ function normalizeResourceSchema(resource, definition) {
         resource === "balita" &&
         normalizedKey === "namaibu" &&
         hasUserMobileParentField
+      ) {
+        return false;
+      }
+      if (
+        resource === "balita" &&
+        normalizedKey === "jeniskelamin" &&
+        field.key.toLowerCase() !== preferredBalitaGenderKey?.toLowerCase()
       ) {
         return false;
       }
@@ -1041,6 +1085,46 @@ function getChildByReference(records, reference) {
         String(child.id || "") === String(value),
     ),
   );
+}
+
+function getRecordExportColumns(config, rows, recordData) {
+  return config.fields
+    .map((field) => {
+      const sourceKey = field.key || field.name;
+      const isRelation = field.type === "child";
+      return {
+        key: isRelation ? `__child_${sourceKey}` : sourceKey,
+        label: field.label || sourceKey,
+        isRelation,
+        getValue: isRelation
+          ? (row) =>
+              getChildByReference(recordData, [
+                row._balitaLocalId,
+                row[sourceKey],
+                row.balitaId,
+              ])?.nama
+          : (row) => row[sourceKey],
+      };
+    })
+    .filter(({ key, label, isRelation }) => {
+      if (isRelation) return true;
+      const normalizedKey = String(key).toLowerCase().replace(/[^a-z0-9]/g, "");
+      const normalizedLabel = String(label).toLowerCase().replace(/[^a-z0-9]/g, "");
+      const isDatabaseId =
+        normalizedKey === "id" ||
+        normalizedKey.startsWith("id") ||
+        normalizedKey.endsWith("id");
+      const isRowNumber =
+        /^(no|nomor)(urut|baris|row)?$/.test(normalizedKey) ||
+        /^(no|nomor)(urut|baris|row)?$/.test(normalizedLabel);
+      return !isDatabaseId && !isRowNumber;
+    })
+    .filter(({ getValue }) =>
+      rows.some((row) => {
+        const value = getValue(row);
+        return value != null && value !== "";
+      }),
+    );
 }
 
 function makeServerPayload(
@@ -1281,6 +1365,15 @@ function escapeHtml(value) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+function escapeCsv(value) {
+  const text = String(value ?? "");
+  const safeText =
+    typeof value === "string" && /^[\t\r\n ]*[=+\-@]/.test(text)
+      ? `'${text}`
+      : text;
+  return `"${safeText.replace(/"/g, '""')}"`;
 }
 
 function formatDate(value) {
@@ -1598,6 +1691,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
   const [openRecordFilter, setOpenRecordFilter] = useState(null);
   const [posStaff, setPosStaff] = useState([]);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [spreadsheetLoading, setSpreadsheetLoading] = useState(false);
   const [formVisible, setFormVisible] = useState(false);
   const [editingRecord, setEditingRecord] = useState(null);
   const [formValues, setFormValues] = useState({});
@@ -3123,26 +3217,11 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       return;
     }
 
-    const columns = config.fields
-      .filter((field) => field.type !== "child")
-      .map((field) => ({
-        key: field.key || field.name,
-        label: field.label || field.key || field.name,
-      }))
-      .filter(({ key, label }) => {
-        const normalizedKey = String(key).toLowerCase().replace(/[^a-z0-9]/g, "");
-        const normalizedLabel = String(label).toLowerCase().replace(/[^a-z0-9]/g, "");
-        const isDatabaseId =
-          normalizedKey === "id" ||
-          normalizedKey.startsWith("id") ||
-          normalizedKey.endsWith("id");
-        const isRowNumber = /^(no|nomor)(urut|baris|row)?$/.test(normalizedKey) ||
-          /^(no|nomor)(urut|baris|row)?$/.test(normalizedLabel);
-        return !isDatabaseId && !isRowNumber;
-      })
-      .filter(({ key }) =>
-        filteredRows.some((row) => row[key] != null && row[key] !== ""),
-      );
+    const columns = getRecordExportColumns(
+      config,
+      filteredRows,
+      recordsRef.current,
+    );
     if (recordType === "balita") {
       columns.push({ key: "__nutritionStatus", label: "Status Gizi" });
     }
@@ -3150,13 +3229,13 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     const tableRows = filteredRows
       .map((row, index) => {
         const cells = columns
-          .map(({ key }) => {
+          .map(({ key, getValue }) => {
             const value =
               key === "__nutritionStatus"
                 ? getChildNutritionStatusLabel(
                     getChildNutritionStatus(row, recordsRef.current),
                   )
-                : row[key];
+                : getValue(row);
             return `<td>${escapeHtml(value || "-")}</td>`;
           })
           .join("");
@@ -3166,7 +3245,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
     const headings = columns.map(({ label }) => `<th>${escapeHtml(label)}</th>`).join("");
     const printableColumnCount = columns.length + 1;
     const pageOrientation =
-      printableColumnCount >= 8 ? "landscape" : "portrait";
+      printableColumnCount >= 6 ? "landscape" : "portrait";
     const tableFontSize =
       printableColumnCount >= 9
         ? "7pt"
@@ -3199,7 +3278,7 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       ? ` · Filter: ${filterNotes.join(", ")}`
       : "";
     const html = `<!doctype html><html><head><meta charset="utf-8"><style>
-      @page{size:A4 ${pageOrientation};margin:14mm 12mm}
+      @page{size:A4 ${pageOrientation};margin:10mm}
       *{box-sizing:border-box}
       body{font-family:Arial,sans-serif;color:#203d27;margin:0;padding:0;font-size:10pt}
       h1{font-size:16pt;margin:0 0 4px}p{font-size:9pt;color:#526156;margin:0 0 10px}
@@ -3233,6 +3312,86 @@ function PosBundaApp({ darkMode, setDarkMode }) {
       Alert.alert("Gagal membuat PDF", error?.message || "Coba lagi beberapa saat.");
     } finally {
       setPdfLoading(false);
+    }
+  };
+
+  const exportRecordsSpreadsheet = async () => {
+    const config = getRecordConfig(recordType);
+    if (!config) {
+      Alert.alert("Export tidak tersedia", "Skema kolom data ini belum tersedia.");
+      return;
+    }
+
+    const rows = (recordsRef.current[recordType] || []).filter(
+      (row) => row._syncState !== "pending_delete",
+    );
+    const filteredRows = getFilteredRecordRows(
+      recordType,
+      rows,
+      recordsRef.current,
+    );
+    if (!filteredRows.length) {
+      Alert.alert("Tidak ada data", "Tidak ada data untuk filter export yang dipilih.");
+      return;
+    }
+
+    const columns = getRecordExportColumns(
+      config,
+      filteredRows,
+      recordsRef.current,
+    );
+    if (recordType === "balita") {
+      columns.push({ key: "__nutritionStatus", label: "Status Gizi" });
+    }
+    const csvRows = [
+      ["No.", ...columns.map(({ label }) => label)].map(escapeCsv).join(","),
+      ...filteredRows.map((row, index) =>
+        [
+          index + 1,
+          ...columns.map(({ key, getValue }) => {
+            if (key === "__nutritionStatus") {
+              return getChildNutritionStatusLabel(
+                getChildNutritionStatus(row, recordsRef.current),
+              );
+            }
+            const value = getValue(row);
+            return value == null || value === "" ? "-" : value;
+          }),
+        ]
+          .map(escapeCsv)
+          .join(","),
+      ),
+    ];
+    const csvContent = `\uFEFF${csvRows.join("\r\n")}`;
+    const safeLabel = config.label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "");
+    const fileName = `posbunda-${safeLabel}-${Date.now()}.csv`;
+
+    setSpreadsheetLoading(true);
+    try {
+      if (!(await Sharing.isAvailableAsync())) {
+        throw new Error("Fitur berbagi file tidak tersedia pada perangkat ini.");
+      }
+      if (!FileSystem.cacheDirectory) {
+        throw new Error("Penyimpanan sementara tidak tersedia pada perangkat ini.");
+      }
+      const fileUri = `${FileSystem.cacheDirectory}${fileName}`;
+      await FileSystem.writeAsStringAsync(fileUri, csvContent);
+      await Sharing.shareAsync(fileUri, {
+        mimeType: "text/csv",
+        dialogTitle: "Ekspor data PosBunda",
+        UTI: "public.comma-separated-values-text",
+      });
+    } catch (error) {
+      console.error("Gagal mengekspor data PosBunda", error);
+      Alert.alert(
+        "Gagal mengekspor",
+        error?.message || "Coba lagi beberapa saat.",
+      );
+    } finally {
+      setSpreadsheetLoading(false);
     }
   };
 
@@ -4107,14 +4266,36 @@ function PosBundaApp({ darkMode, setDarkMode }) {
             <AppButton
               title={pdfLoading ? "Membuat..." : "Cetak PDF"}
               onPress={exportRecordsPdf}
-              disabled={syncing || pdfLoading || visibleRecords.length === 0}
+              disabled={
+                syncing ||
+                pdfLoading ||
+                spreadsheetLoading ||
+                visibleRecords.length === 0
+              }
+              style={[styles.addButton, styles.toolbarButton]}
+              secondary
+            />
+            <AppButton
+              title={spreadsheetLoading ? "Export..." : "Export"}
+              onPress={exportRecordsSpreadsheet}
+              disabled={
+                syncing ||
+                pdfLoading ||
+                spreadsheetLoading ||
+                visibleRecords.length === 0
+              }
               style={[styles.addButton, styles.toolbarButton]}
               secondary
             />
             <AppButton
               title="+ Tambah"
               onPress={() => openRecordForm()}
-              disabled={syncing || config.fields.length === 0}
+              disabled={
+                syncing ||
+                pdfLoading ||
+                spreadsheetLoading ||
+                config.fields.length === 0
+              }
               style={[styles.addButton, styles.toolbarButton]}
             />
           </View>
